@@ -1,5 +1,23 @@
 {
-  "generated_utc": "2026-12-10T06:21:05.246216+00:00",
-  "bar_increment": 0,
-  "files": []
+  "config_sha256": "d517d1c5a8f1932c8505684fca5513a25d895eed7b398bf73bf48777d439c9ea",
+  "files": {
+    "DEVIATIONS.md": {
+      "bytes": 249,
+      "sha256": "06e9d33467bb2cea2ef5c67fc55a6363ba6820c476067b519678318ce99f35fc"
+    },
+    "MASTER_summary.txt": {
+      "bytes": 310,
+      "sha256": "d2f03ddb2a0136ff7f941a0cc65fae84a33ad7792575f33654177e060a1bbc5b"
+    },
+    "ledger.json": {
+      "bytes": 7891,
+      "sha256": "0ff082b592ea59305ab0a4d7243342383cf3facb28c384ac84f2d58af5f8e9df"
+    },
+    "ledger_genes.csv": {
+      "bytes": 901,
+      "sha256": "7ad553d9de5545885f69fc325bafa1c366a601116297169c47834c4e45cc9e0f"
+    }
+  },
+  "package_version": "1.0.0",
+  "study_name": "Enter-TWAS-v1.0.0-Demo"
 }

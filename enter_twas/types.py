@@ -1,110 +1,125 @@
-"""Core typestate primitives, biological cones, sentinel arrays, and H1/H2/H3 runtime invariants.
-
-Implements Dual-Ledger-DM-Capacity-A, Dual-Ledger-Selector-Quarantine-A, En09-B,
-and Pos-Split-A cone typing. Standing runtime invariant: BAR_INCREMENT = 0.
-"""
+"""Core epistemic types, strict MissingSentinel arithmetic, ontology cones, and documentary rubrics (v1.0.0)."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
-import math
+from typing import Any, Dict, Final, List, Optional, Sequence, Tuple, Union
+
 import numpy as np
 
-
-BAR_INCREMENT: int = 0  # Standing runtime invariant: observational calls never auto-promote.
-
-
-class LedgerTier(str, Enum):
-    """Three-tier evidentiary rule lattice (H1 / H2 / H3)."""
-
-    H1_ASSOCIATION = "H1"      # Screening, TWAS Z, MAGMA, STRING proximity, L1000 reversal
-    H2_CAUSAL_COLOC = "H2"     # Prespecified H2 evidence criteria (F>=10, fitted PIP, LD & cone pass)
-    H3_CLINICAL_SAFETY = "H3"  # Orthogonal clinical / FAERS / NMA safety evidence
+BAR_INCREMENT: Final[int] = 0
 
 
 class MissingReason(str, Enum):
-    """Explicit sentinel codes preventing silent NaN -> 0.0 coercion."""
-
     MISSING_INSTRUMENT = "MISSING_INSTRUMENT"
-    MISSING_LD = "MISSING_LD"
-    MISSING_S2O_PRIOR = "MISSING_S2O_PRIOR"
-    CONE_DISCORDANCE = "CONE_DISCORDANCE"
-    ILL_CONDITIONED_LD = "ILL_CONDITIONED_LD"
-    MISSING_ANCESTRY = "MISSING_ANCESTRY"
     NOT_EVALUATED = "NOT_EVALUATED"
+    CONE_DISCORDANCE = "CONE_DISCORDANCE"
     DEGENERATE_GEOMETRY = "DEGENERATE_GEOMETRY"
     INVALID_INPUT = "INVALID_INPUT"
+    MISSING_S2O_PRIOR = "MISSING_S2O_PRIOR"
+    UNDERPOWERED_REFERENCE = "UNDERPOWERED_REFERENCE"
+    DELETION_TRACE_FAILURE = "DELETION_TRACE_FAILURE"
+    GLASSY_LD_JAMMING = "GLASSY_LD_JAMMING"
+    CAPACITY_REFUSAL = "CAPACITY_REFUSAL"
+
+
+class LedgerTier(str, Enum):
+    H0_NO_EVIDENCE = "H0"
+    H1_ASSOCIATION = "H1"
+    H2_FINEMAP_COLOC = "H2"
+    # Backward-compatible alias for v0.4.0 callers
+    H2_CAUSAL_COLOC = "H2"
 
 
 @dataclass(frozen=True)
 class MissingSentinel:
-    """Lifted bottom element (bot != 0.0) in R_bot = R U {bot}.
+    """Explicit bot_MISS sentinel (bot != 0.0).
 
-    Any numeric coercion raises TypeError unless explicitly handled via
-    observed-support aggregation that reports coverage fraction c in [0, 1].
+    All numeric coercions, arithmetic operations, and truthiness checks raise TypeError
+    so missing evidence can never silently pass a branch or coerce to 0.0.
     """
 
-    reason: MissingReason
+    reason: MissingReason = MissingReason.MISSING_INSTRUMENT
     detail: str = ""
 
-    def __float__(self) -> float:
+    def _forbid(self, op: str) -> Any:
         raise TypeError(
-            f"Cannot coerce {self.reason.value} to float (zero-imputation lock: bot != 0.0)."
+            f"Forbidden operation '{op}' on {self.reason.value} "
+            f"(zero-imputation invariant: bot_MISS != 0.0; detail='{self.detail}')."
         )
+
+    def __float__(self) -> float:
+        return self._forbid("float()")
 
     def __int__(self) -> int:
-        raise TypeError(
-            f"Cannot coerce {self.reason.value} to int (zero-imputation lock: bot != 0.0)."
-        )
+        return self._forbid("int()")
 
-    def __add__(self, other: Any) -> "MissingSentinel":
-        return self
+    def __bool__(self) -> bool:
+        return self._forbid("bool()")
 
-    def __radd__(self, other: Any) -> "MissingSentinel":
-        return self
+    def __add__(self, other: Any) -> Any:
+        return self._forbid("+")
 
-    def __mul__(self, other: Any) -> "MissingSentinel":
-        return self
+    def __radd__(self, other: Any) -> Any:
+        return self._forbid("+")
 
-    def __rmul__(self, other: Any) -> "MissingSentinel":
-        return self
+    def __sub__(self, other: Any) -> Any:
+        return self._forbid("-")
 
-    def __repr__(self) -> str:
-        return f"MissingSentinel({self.reason.value})"
+    def __rsub__(self, other: Any) -> Any:
+        return self._forbid("-")
+
+    def __mul__(self, other: Any) -> Any:
+        return self._forbid("*")
+
+    def __rmul__(self, other: Any) -> Any:
+        return self._forbid("*")
+
+    def __truediv__(self, other: Any) -> Any:
+        return self._forbid("/")
+
+    def __rtruediv__(self, other: Any) -> Any:
+        return self._forbid("/")
+
+    def __lt__(self, other: Any) -> Any:
+        return self._forbid("<")
+
+    def __le__(self, other: Any) -> Any:
+        return self._forbid("<=")
+
+    def __gt__(self, other: Any) -> Any:
+        return self._forbid(">")
+
+    def __ge__(self, other: Any) -> Any:
+        return self._forbid(">=")
+
+    def to_dict(self) -> Dict[str, str]:
+        return {"sentinel": self.reason.value, "detail": self.detail}
 
 
 MaybeFloat = Union[float, MissingSentinel]
 
 
 def is_missing(val: Any) -> bool:
-    """Return True if value is a MissingSentinel, None, or non-finite float."""
     if isinstance(val, MissingSentinel) or val is None:
         return True
-    if isinstance(val, (int, float, np.floating, np.integer)):
+    if isinstance(val, (float, np.floating)):
         return not math.isfinite(float(val))
     return False
 
 
 class SentinelArray:
-    """Missingness-safe 1D array over R_bot = R U {bot} preventing silent NaN -> 0.0 casts.
+    """1D container preserving explicit MissingSentinel entries alongside finite floats."""
 
-    Every element is either a finite float or a typed MissingSentinel. Reductions
-    return (value_or_sentinel, coverage_fraction) so observed support is never hidden.
-    """
-
-    def __init__(
-        self,
-        values: Sequence[Any],
-        default_reason: MissingReason = MissingReason.MISSING_INSTRUMENT,
-    ) -> None:
+    def __init__(self, values: Sequence[Any]) -> None:
         self._items: List[MaybeFloat] = []
-        for idx, v in enumerate(values):
+        for v in values:
             if isinstance(v, MissingSentinel):
                 self._items.append(v)
-            elif is_missing(v):
-                self._items.append(MissingSentinel(default_reason, f"index={idx} non-finite/None"))
+            elif v is None or (isinstance(v, (float, np.floating)) and not math.isfinite(float(v))):
+                self._items.append(MissingSentinel(MissingReason.MISSING_INSTRUMENT, "non-finite input"))
             else:
                 self._items.append(float(v))
 
@@ -114,12 +129,13 @@ class SentinelArray:
     def __getitem__(self, idx: int) -> MaybeFloat:
         return self._items[idx]
 
-    def __iter__(self) -> Iterator[MaybeFloat]:
-        return iter(self._items)
+    @property
+    def items(self) -> List[MaybeFloat]:
+        return list(self._items)
 
     @property
     def observed_mask(self) -> np.ndarray:
-        return np.array([not isinstance(x, MissingSentinel) for x in self._items], dtype=bool)
+        return np.array([not isinstance(v, MissingSentinel) for v in self._items], dtype=bool)
 
     @property
     def coverage(self) -> float:
@@ -128,100 +144,123 @@ class SentinelArray:
         return float(np.mean(self.observed_mask))
 
     def observed_values(self) -> np.ndarray:
-        return np.array(
-            [float(x) for x in self._items if not isinstance(x, MissingSentinel)],
-            dtype=float,
-        )
-
-    def lifted_mean(self) -> Tuple[MaybeFloat, float]:
-        """Compute mean strictly over observed support; returns (bot, 0.0) if empty."""
-        obs = self.observed_values()
-        cov = self.coverage
-        if len(obs) == 0:
-            return MissingSentinel(MissingReason.MISSING_INSTRUMENT, "Empty observed support"), 0.0
-        return float(np.mean(obs)), cov
-
-    def lifted_sum(self) -> Tuple[MaybeFloat, float]:
-        """Compute sum strictly over observed support; returns (bot, 0.0) if empty."""
-        obs = self.observed_values()
-        cov = self.coverage
-        if len(obs) == 0:
-            return MissingSentinel(MissingReason.MISSING_INSTRUMENT, "Empty observed support"), 0.0
-        return float(np.sum(obs)), cov
+        vals = [float(v) for v in self._items if not isinstance(v, MissingSentinel)]
+        return np.asarray(vals, dtype=float)
 
     def to_numpy_strict(self) -> np.ndarray:
-        """Convert to float ndarray ONLY if all entries are observed; empty returns empty ndarray."""
-        if not self._items:
-            return np.array([], dtype=float)
-        if self.coverage < 1.0:
-            missing_idx = [i for i, x in enumerate(self._items) if isinstance(x, MissingSentinel)]
-            raise TypeError(
-                f"Refusing to coerce SentinelArray with {len(missing_idx)} missing entries "
-                f"(first={self._items[missing_idx[0]]}) into dense float array (bot != 0.0)."
-            )
-        return self.observed_values()
+        if any(isinstance(v, MissingSentinel) for v in self._items):
+            raise TypeError("SentinelArray contains MissingSentinel; silent coercion to ndarray is forbidden.")
+        return np.asarray([float(v) for v in self._items], dtype=float)
+
+
+def _norm_tok(s: str) -> str:
+    return s.strip().lower().replace("-", "_").replace(" ", "_")
 
 
 @dataclass(frozen=True)
 class BiologicalCone:
-    """Pos-Split-A typed biological domain cone for genomic effect sizes."""
+    """Ontology-aware biological cone typing (tissue, omic_layer, developmental_stage, endpoint)."""
 
-    cell_state: str  # e.g., 'CNS-cortex', 'CNS-astrocyte', 'peripheral-blood', 'pseudotime-early'
-    layer: str       # e.g., 'caQTL', 'mQTL', 'sQTL', 'APA', 'isoform', 'eQTL', 'pQTL', 'GWAS'
-    stage: str       # e.g., 'fetal', 'adult', 'aged'
-    polarity: str    # e.g., 'disease-liability', 'symptom-sleep', 'symptom-mood', 'drug-reversal'
+    tissue: str
+    omic_layer: str
+    developmental_stage: str = "adult"
+    endpoint: str = "disease-liability"
+    uberon_id: Optional[str] = None
+    cl_id: Optional[str] = None
+    hsapdv_id: Optional[str] = None
+    spatial_section: Optional[str] = None
+    pseudotime_bin: Optional[str] = None
 
-    def compatible_with(self, other: "BiologicalCone", allow_layer_cascade: bool = False) -> bool:
-        """Check cone compatibility; layer cascades are allowed only inside BackwardIntertwiner."""
-        same_layer = True if allow_layer_cascade else (self.layer == other.layer)
-        return (
-            self.cell_state == other.cell_state
-            and same_layer
-            and self.stage == other.stage
-            and self.polarity == other.polarity
-        )
+    def canonical_key(self) -> Tuple[str, str, str, str]:
+        t = _norm_tok(self.uberon_id or self.tissue)
+        c = _norm_tok(self.cl_id or "")
+        st = _norm_tok(self.hsapdv_id or self.developmental_stage)
+        ep = _norm_tok(self.endpoint)
+        return (f"{t}:{c}" if c else t, _norm_tok(self.omic_layer), st, ep)
 
-    def to_tuple(self) -> Tuple[str, str, str, str]:
-        return (self.cell_state, self.layer, self.stage, self.polarity)
+    def is_compatible_with(self, other: "BiologicalCone", allow_cross_layer: bool = False) -> bool:
+        """Check cone compatibility using ontology IDs when available, else normalized strings."""
+        t1 = _norm_tok(self.uberon_id or self.tissue)
+        t2 = _norm_tok(other.uberon_id or other.tissue)
+        st1 = _norm_tok(self.hsapdv_id or self.developmental_stage)
+        st2 = _norm_tok(other.hsapdv_id or other.developmental_stage)
+        ep1 = _norm_tok(self.endpoint)
+        ep2 = _norm_tok(other.endpoint)
+        if t1 != t2 or st1 != st2 or ep1 != ep2:
+            return False
+        if self.cl_id and other.cl_id and _norm_tok(self.cl_id) != _norm_tok(other.cl_id):
+            return False
+        if not allow_cross_layer and _norm_tok(self.omic_layer) != _norm_tok(other.omic_layer):
+            return False
+        return True
 
 
-@dataclass
+@dataclass(frozen=True)
 class TypedEffect:
-    """A single estimated genomic effect bound to its cone and evidentiary tier."""
+    """Typed omic effect bound to a BiologicalCone with shared validity check."""
 
-    feature_id: str
+    gene_id: str
     beta: MaybeFloat
     se: MaybeFloat
-    pvalue: MaybeFloat
+    pval: MaybeFloat
     cone: BiologicalCone
-    tier: LedgerTier = LedgerTier.H1_ASSOCIATION
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    n_obs: Optional[int] = None
 
     @property
     def is_valid(self) -> bool:
-        """Shared validity rule: finite beta and strictly positive finite SE."""
         if is_missing(self.beta) or is_missing(self.se):
             return False
         return float(self.se) > 0.0  # type: ignore[arg-type]
 
     @property
-    def zscore(self) -> MaybeFloat:
+    def z_score(self) -> MaybeFloat:
         if not self.is_valid:
-            return MissingSentinel(
-                MissingReason.MISSING_INSTRUMENT,
-                f"{self.feature_id} missing beta or non-positive SE",
-            )
+            return MissingSentinel(MissingReason.INVALID_INPUT, f"{self.gene_id} invalid beta/se")
         return float(self.beta) / float(self.se)  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True)
-class H3ClinicalEvidence:
-    """Orthogonal H3 clinical / pharmacovigilance evidence (never auto-promoted from H1/H2)."""
+class DocumentaryRubric:
+    """ISP-Lean four-field documentary rubric separating observation from formal claim."""
 
-    gene_id: str
+    observed_metric: str
+    declared_model: str
+    refusal_phrase: str
+    separation_edge: str
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "observed_metric": self.observed_metric,
+            "declared_model": self.declared_model,
+            "refusal_phrase": self.refusal_phrase,
+            "separation_edge": self.separation_edge,
+        }
+
+
+@dataclass(frozen=True)
+class H3ClinicalEvidence:
+    """Orthogonal H3 clinical/pharmacological record (never alters H1/H2 tier)."""
+
     drug_or_intervention: str
-    source: str                 # e.g., 'FAERS', 'NMA', 'RCT'
-    safety_gate_passed: bool
-    effect_summary: str
-    disproportionality_ror: Optional[float] = None
-    notes: str = ""
+    source: str
+    direction: str
+    summary: str
+    evidence_grade: str = "observational"
+
+
+@dataclass
+class LDBlockInput:
+    """Input bundle for a single LD block in Stage 4 fine-mapping."""
+
+    block_id: str
+    z_gwas: np.ndarray
+    ld_ref: np.ndarray
+    grex_weights: np.ndarray
+    gene_ids: List[str]
+    ld_null_emp: Optional[np.ndarray] = None
+    n_ref: Optional[int] = None
+    is_binary_trait: bool = False
+    case_prevalence: float = 0.50
+    gene_cv_r2: Optional[Dict[str, float]] = None
+    gene_cv_p: Optional[Dict[str, float]] = None
+    cone: Optional[BiologicalCone] = None

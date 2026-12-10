@@ -1,4 +1,4 @@
-"""Gate C — Real-Cohort Translational Validation Harness (v0.4.0, cgr-v2.grok.me).
+"""Gate C — Real-Cohort Translational Validation Harness (v1.0.0, cgr-v2.grok.me).
 
 Clearly separates:
   - Completed frozen validations (currently 1: 086S_EnterTWAS_v2, pathway-set level,
@@ -7,7 +7,7 @@ Clearly separates:
     105AvA_E, 096AvAxA, 074DvB_F), which are NOT counted as completed validations.
 
 Standing Runtime Invariants:
-  - BAR_INCREMENT = 0 (Association != Causal Colocalization != Clinical Efficacy)
+  - BAR_INCREMENT = 0 (Association != Fine-Mapped Colocalization != Clinical Efficacy)
   - bot_MISS != 0.0 (unmounted Drive cohorts are explicitly tagged PENDING_DRIVE_TEMPLATE,
     never silently coerced to zero or counted as validated).
 """
@@ -18,9 +18,11 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import enter_twas
 
 DRIVE_STUDIES_ROOT = Path("/content/drive/MyDrive/Dr Uccello/00_Studies")
@@ -40,7 +42,7 @@ COHORT_REGISTRY: List[Dict[str, str]] = [
         "evidence_unit": "gene_level",
         "drive_subdir": "102_CGR/102AvD_results",
         "summary_filename": "102AvD_MASTER_summary.txt",
-        "primary_focus": "H1 vs H2 evidence-rule pruning & H3 clinical/FAERS orthogonality",
+        "primary_focus": "H0/H1/H2 evidence-rule pruning & H3 clinical/FAERS orthogonality",
     },
     {
         "cohort_id": "097AvC",
@@ -56,7 +58,7 @@ COHORT_REGISTRY: List[Dict[str, str]] = [
         "evidence_unit": "gene_level",
         "drive_subdir": "080_Metabolic/080JvF_results",
         "summary_filename": "080JvF_MASTER_summary.txt",
-        "primary_focus": "CAT(0) 5-ancestry diagnostic kappa_anc vs EUR-LD flatness",
+        "primary_focus": "Deattenuated cross-ancestry correlation & experimental CAT(0) kappa_anc",
     },
     {
         "cohort_id": "105AvA_E",
@@ -64,7 +66,7 @@ COHORT_REGISTRY: List[Dict[str, str]] = [
         "evidence_unit": "gene_level",
         "drive_subdir": "105_Spatial_Glia/105AvC_results",
         "summary_filename": "105AvC_MASTER_summary.txt",
-        "primary_focus": "Huber-Voronoi spatial/cell-type cis-weights & Pos-Split-A polarity cones",
+        "primary_focus": "Huber-Voronoi spatial/cell-type cis-weights & monotone Pos-Split-A cones",
     },
     {
         "cohort_id": "096AvAxA",
@@ -72,7 +74,7 @@ COHORT_REGISTRY: List[Dict[str, str]] = [
         "evidence_unit": "gene_level",
         "drive_subdir": "096_Tic_Polycomb/096AvAxA_results",
         "summary_filename": "096AvAxA_MASTER_summary.txt",
-        "primary_focus": "Tower-Cut credible-set isolation vs dense-LD bystander pruning",
+        "primary_focus": "Tower-Cut credible-set isolation & TAP spin-glass jamming audit",
     },
     {
         "cohort_id": "074DvB_F",
@@ -80,7 +82,7 @@ COHORT_REGISTRY: List[Dict[str, str]] = [
         "evidence_unit": "gene_level",
         "drive_subdir": "074_SCZ_Atherosclerosis/074DvB_results",
         "summary_filename": "074DvB_MASTER_summary.txt",
-        "primary_focus": "MHC_6p21 firewall, CONE_DISCORDANCE quarantine, and blood-brain-artery polarity",
+        "primary_focus": "MHC_6p21 firewall, holonomy curl, and blood-brain-artery polarity cones",
     },
 ]
 
@@ -142,7 +144,7 @@ def parse_086s_v2_summary(summary_path: Path) -> Dict[str, object]:
             "kegg_ltp_all_scz2026_eas_z": 4.7366,
             "kegg_ltp_all_scz_trs_z": 4.4658,
             "cat0_diagnostic_signed_z_profiles": {
-                "note": "Geometric contraction diagnostic on signed Z profiles across ancestry/trait orthants; not a causal proof.",
+                "note": "Experimental geometric contraction diagnostic on signed Z profiles across ancestry/trait orthants; not a causal proof.",
                 "SCZ2026_EUR_vs_EAS": {"kappa_anc": 0.41240, "ci95": [0.35136, 0.48230]},
                 "BIP_EUR_vs_EAS": {"kappa_anc": 0.40670, "ci95": [0.28473, 0.46983]},
             },
@@ -204,7 +206,7 @@ def run_cohort_audit(
     }
     mpath = out / "gateC_cohort_manifest.json"
     mpath.write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
-    print("=== Gate C Cohort Validation Manifest ===")
+    print(f"=== Gate C Cohort Validation Manifest (v{enter_twas.__version__}) ===")
     print(
         f"Completed Validations={manifest['n_completed_validations']} | "
         f"Pending Drive Templates (uncounted)={manifest['n_pending_drive_templates']}"

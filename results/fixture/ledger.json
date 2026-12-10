@@ -1,162 +1,254 @@
 {
-  "schema": "enter_twas.dual_ledger.v3",
-  "study_name": "Enter-TWAS",
   "bar_increment": 0,
-  "generated_utc": "2026-12-10T14:04:08.763691+00:00",
-  "stage_manifest": {
-    "Stage1_Weights": "SKIPPED_PRECOMPUTED_WEIGHTS_IN_BLOCKS",
-    "Stage2_LD_Audit": "EXECUTED_WITHIN_SURVIVING_BLOCKS",
-    "Stage3_Cascade": "EXECUTED_POST_FINEMAP_AUDIT",
-    "Stage4_Screen_SuSiE": "EXECUTED",
-    "Stage5_CAT0_RunLevel": "SKIPPED_NO_PROFILES",
-    "Stage6_DualLedger": "EXECUTED"
+  "config": {
+    "bar_increment": 0,
+    "max_cv_p": 0.05,
+    "max_ld_eps_g": 0.25,
+    "min_cv_r2": 0.01,
+    "min_f_stat": 10.0,
+    "min_pip": 0.8,
+    "min_pph4": 0.8,
+    "require_coloc_for_h2": false
   },
-  "summary": {
-    "total_records": 4,
-    "tier_h1": 3,
-    "tier_h2": 1,
-    "tier_h3": 0,
-    "records_with_orthogonal_h3_evidence": 0
+  "config_sha256": "d517d1c5a8f1932c8505684fca5513a25d895eed7b398bf73bf48777d439c9ea",
+  "extra_metadata": {
+    "cross_ancestry_status": null,
+    "n_gene_sets": 1
   },
+  "package_version": "1.0.0",
   "records": [
     {
       "block_id": "FIX_BLK1_ACTIVE",
-      "gene_id": "GENE_CAUSAL",
-      "fit_status": "FITTED",
-      "tier": "H2",
-      "h2_route": "JOINT_FINEMAP_H2",
-      "gate_statuses": {
-        "finemap": "PASS",
-        "f_stat": "PASS",
-        "pip": "PASS",
-        "coloc_pph4": "PASS",
-        "ld_audit": "PASS",
-        "cone_audit": "PASS",
-        "ancestry_cat0": "NOT_EVALUATED"
-      },
-      "twas_z": 7.9383131701443554,
-      "selective_fdr_pass": true,
-      "pip": 0.9966938514518925,
+      "cone_key": "default",
+      "cv_r2_pass": null,
       "f_stat": 28.0,
-      "pp_h4": 0.94,
-      "ld_epsilon_op": 0.0,
-      "cone_discordance": false,
-      "locus_kappa_anc": null,
+      "fit_status": "FITTED",
+      "gate_statuses": {
+        "coloc_pph4": "PASS",
+        "cone_audit": "PASS",
+        "f_stat": "PASS",
+        "ld_eps_g": "PASS",
+        "pip": "PASS",
+        "tap_jamming": "PASS",
+        "twas_fdr": "PASS",
+        "weight_cv_r2": "NOT_EVALUATED"
+      },
+      "gene_id": "GENE_CAUSAL",
+      "glassy_ld_jamming": false,
+      "gw_bh_pass": true,
+      "h2_route": "JOINT_FINEMAP_H2",
       "h3_clinical": [],
+      "has_h3_evidence": false,
+      "ld_eps_g": 0.0,
+      "mechanistic_claim": {
+        "bar_increment": 0,
+        "h2_route": "JOINT_FINEMAP_H2",
+        "tier": "H2"
+      },
       "notes": [
-        "Met prespecified H2 evidence criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0)"
-      ]
+        "Met prespecified H2 criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0)."
+      ],
+      "observed_signature": {
+        "ld_eps_g": 0.0,
+        "pip": 0.9994305424667801,
+        "twas_p": 3.104190052208249e-15,
+        "twas_z": 7.886644928944199
+      },
+      "pip": 0.9994305424667801,
+      "pp_h4": 0.94,
+      "primary_cone_discordance": false,
+      "rubric": {
+        "declared_model": "Dual-Ledger H0/H1/H2 prespecified evidence rules (BAR_INCREMENT=0)",
+        "observed_metric": "PIP=0.999, tier=H2, has_h3=False",
+        "refusal_phrase": "H2 is a statistical fine-mapping tier, not a closed causal or clinical proof.",
+        "separation_edge": "Dual-Ledger-DM-Capacity-A / Oai280-A / Oai290-A"
+      },
+      "sector_certificate": "a9ac00f6abf072a5",
+      "selective_bh_pass": true,
+      "tier": "H2",
+      "twas_p": 3.104190052208249e-15,
+      "twas_z": 7.886644928944199
     },
     {
       "block_id": "FIX_BLK1_ACTIVE",
-      "gene_id": "GENE_FLIP",
-      "fit_status": "FITTED",
-      "tier": "H1",
-      "h2_route": null,
-      "gate_statuses": {
-        "finemap": "PASS",
-        "f_stat": "PASS",
-        "pip": "FAIL",
-        "coloc_pph4": "PASS",
-        "ld_audit": "PASS",
-        "cone_audit": "FAIL",
-        "ancestry_cat0": "NOT_EVALUATED"
-      },
-      "twas_z": 2.815802091867461,
-      "selective_fdr_pass": true,
-      "pip": 0.11252581629966629,
+      "cone_key": "default",
+      "cv_r2_pass": null,
       "f_stat": 22.0,
-      "pp_h4": 0.91,
-      "ld_epsilon_op": 0.0,
-      "cone_discordance": true,
-      "locus_kappa_anc": null,
-      "h3_clinical": [],
-      "notes": [
-        "PIP=0.113 < 0.8",
-        "Blocked by Pos-Split-A cone discordance"
-      ]
-    },
-    {
-      "block_id": "FIX_BLK2_NULL",
-      "gene_id": "GENE_SCREENED_OUT",
-      "fit_status": "SCREENED_OUT",
-      "tier": "H1",
-      "h2_route": "EXTERNAL_COLOC_ONLY_UNFITTED",
+      "fit_status": "FITTED",
       "gate_statuses": {
-        "finemap": "NOT_EVALUATED",
-        "f_stat": "PASS",
-        "pip": "NOT_EVALUATED",
         "coloc_pph4": "PASS",
-        "ld_audit": "NOT_EVALUATED",
-        "cone_audit": "NOT_EVALUATED",
-        "ancestry_cat0": "NOT_EVALUATED"
+        "cone_audit": "FAIL",
+        "f_stat": "PASS",
+        "ld_eps_g": "PASS",
+        "pip": "FAIL",
+        "tap_jamming": "PASS",
+        "twas_fdr": "PASS",
+        "weight_cv_r2": "NOT_EVALUATED"
       },
-      "twas_z": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
-      },
-      "selective_fdr_pass": null,
-      "pip": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
-      },
-      "f_stat": 25.0,
-      "pp_h4": 0.96,
-      "ld_epsilon_op": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL LD audit not run (screened out)"
-      },
-      "cone_discordance": false,
-      "locus_kappa_anc": null,
+      "gene_id": "GENE_FLIP",
+      "glassy_ld_jamming": false,
+      "gw_bh_pass": true,
+      "h2_route": null,
       "h3_clinical": [],
+      "has_h3_evidence": false,
+      "ld_eps_g": 0.0,
+      "mechanistic_claim": {
+        "bar_increment": 0,
+        "h2_route": null,
+        "tier": "H1"
+      },
       "notes": [
-        "Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate)",
-        "External colocalization meets PP.H4 threshold, reported separately without fine-mapping H2 promotion."
-      ]
+        "PIP=0.148 < 0.8.",
+        "Blocked by primary-cone polarity discordance."
+      ],
+      "observed_signature": {
+        "ld_eps_g": 0.0,
+        "pip": 0.148416917085195,
+        "twas_p": 0.005141726949642596,
+        "twas_z": 2.7980178596909875
+      },
+      "pip": 0.148416917085195,
+      "pp_h4": 0.91,
+      "primary_cone_discordance": true,
+      "rubric": {
+        "declared_model": "Dual-Ledger H0/H1/H2 prespecified evidence rules (BAR_INCREMENT=0)",
+        "observed_metric": "PIP=0.148, tier=H1, has_h3=False",
+        "refusal_phrase": "H2 is a statistical fine-mapping tier, not a closed causal or clinical proof.",
+        "separation_edge": "Dual-Ledger-DM-Capacity-A / Oai280-A / Oai290-A"
+      },
+      "sector_certificate": "30881f9d88419536",
+      "selective_bh_pass": true,
+      "tier": "H1",
+      "twas_p": 0.005141726949642596,
+      "twas_z": 2.7980178596909875
     },
     {
       "block_id": "FIX_BLK2_NULL",
-      "gene_id": "GENE_MISSING_F",
+      "cone_key": "default",
+      "cv_r2_pass": null,
+      "f_stat": 25.0,
       "fit_status": "SCREENED_OUT",
-      "tier": "H1",
-      "h2_route": null,
       "gate_statuses": {
-        "finemap": "NOT_EVALUATED",
-        "f_stat": "NOT_EVALUATED",
+        "coloc_pph4": "PASS",
+        "cone_audit": "PASS",
+        "f_stat": "PASS",
+        "ld_eps_g": "PASS",
         "pip": "NOT_EVALUATED",
-        "coloc_pph4": "NOT_EVALUATED",
-        "ld_audit": "NOT_EVALUATED",
-        "cone_audit": "NOT_EVALUATED",
-        "ancestry_cat0": "NOT_EVALUATED"
+        "tap_jamming": "PASS",
+        "twas_fdr": "FAIL",
+        "weight_cv_r2": "NOT_EVALUATED"
       },
-      "twas_z": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+      "gene_id": "GENE_SCREENED_OUT",
+      "glassy_ld_jamming": false,
+      "gw_bh_pass": false,
+      "h2_route": "EXTERNAL_COLOC_ONLY_UNFITTED",
+      "h3_clinical": [],
+      "has_h3_evidence": false,
+      "ld_eps_g": 0.0,
+      "mechanistic_claim": {
+        "bar_increment": 0,
+        "h2_route": "EXTERNAL_COLOC_ONLY_UNFITTED",
+        "tier": "H0"
       },
-      "selective_fdr_pass": null,
+      "notes": [
+        "Blocked from H2: block was SCREENED_OUT; external PP.H4 cannot bypass fine-mapping."
+      ],
+      "observed_signature": {
+        "fit_status": "SCREENED_OUT",
+        "twas_p": 1.0,
+        "twas_z": 0.0
+      },
       "pip": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1",
+        "sentinel": "NOT_EVALUATED"
       },
+      "pp_h4": 0.96,
+      "primary_cone_discordance": false,
+      "rubric": {
+        "declared_model": "Dual-Ledger H0/H1/H2 evidence rules",
+        "observed_metric": "fit_status=SCREENED_OUT, tier=H0",
+        "refusal_phrase": "Unfitted block refuses H2 promotion regardless of external PP.H4.",
+        "separation_edge": "Dual-Ledger-Selector-Quarantine-A / Oai290-A"
+      },
+      "sector_certificate": "cf5b0a03e6404adf",
+      "selective_bh_pass": false,
+      "tier": "H0",
+      "twas_p": 1.0,
+      "twas_z": 0.0
+    },
+    {
+      "block_id": "FIX_BLK2_NULL",
+      "cone_key": "default",
+      "cv_r2_pass": null,
       "f_stat": {
-        "sentinel": "MISSING_INSTRUMENT",
-        "detail": "no cis-eQTL instrument"
+        "detail": "no cis-eQTL instrument",
+        "sentinel": "MISSING_INSTRUMENT"
+      },
+      "fit_status": "SCREENED_OUT",
+      "gate_statuses": {
+        "coloc_pph4": "NOT_EVALUATED",
+        "cone_audit": "PASS",
+        "f_stat": "NOT_EVALUATED",
+        "ld_eps_g": "PASS",
+        "pip": "NOT_EVALUATED",
+        "tap_jamming": "PASS",
+        "twas_fdr": "FAIL",
+        "weight_cv_r2": "NOT_EVALUATED"
+      },
+      "gene_id": "GENE_MISSING_F",
+      "glassy_ld_jamming": false,
+      "gw_bh_pass": false,
+      "h2_route": null,
+      "h3_clinical": [],
+      "has_h3_evidence": false,
+      "ld_eps_g": 0.0,
+      "mechanistic_claim": {
+        "bar_increment": 0,
+        "h2_route": null,
+        "tier": "H0"
+      },
+      "notes": [],
+      "observed_signature": {
+        "fit_status": "SCREENED_OUT",
+        "twas_p": 1.0,
+        "twas_z": 0.0
+      },
+      "pip": {
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1",
+        "sentinel": "NOT_EVALUATED"
       },
       "pp_h4": {
-        "sentinel": "MISSING_INSTRUMENT",
-        "detail": "coloc unavailable"
+        "detail": "coloc unavailable",
+        "sentinel": "MISSING_INSTRUMENT"
       },
-      "ld_epsilon_op": {
-        "sentinel": "NOT_EVALUATED",
-        "detail": "Block FIX_BLK2_NULL LD audit not run (screened out)"
+      "primary_cone_discordance": false,
+      "rubric": {
+        "declared_model": "Dual-Ledger H0/H1/H2 evidence rules",
+        "observed_metric": "fit_status=SCREENED_OUT, tier=H0",
+        "refusal_phrase": "Unfitted block refuses H2 promotion regardless of external PP.H4.",
+        "separation_edge": "Dual-Ledger-Selector-Quarantine-A / Oai290-A"
       },
-      "cone_discordance": false,
-      "locus_kappa_anc": null,
-      "h3_clinical": [],
-      "notes": [
-        "F-stat missing (bot != 0.0)",
-        "Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate)"
-      ]
+      "sector_certificate": "6819d8d1dd0e0eaa",
+      "selective_bh_pass": false,
+      "tier": "H0",
+      "twas_p": 1.0,
+      "twas_z": 0.0
     }
-  ]
+  ],
+  "stage_manifest": {
+    "GeneSetEngine": "EXECUTED",
+    "Stage1_Weights": "PRECOMPUTED_IN_BLOCKS",
+    "Stage2_LDAudit": "EXECUTED_PER_BLOCK_AND_PER_GENE_EPS_G",
+    "Stage3_Cascade": "EXECUTED",
+    "Stage4_FineMap": "EXECUTED",
+    "Stage5_CrossAncestry": "SKIPPED_NO_ANCESTRY_PROFILES",
+    "Stage6_DualLedger": "EXECUTED"
+  },
+  "study_name": "Enter-TWAS",
+  "tier_counts": {
+    "H0": 2,
+    "H1": 1,
+    "H2": 1,
+    "H3_FLAGGED": 0
+  }
 }

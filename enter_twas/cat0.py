@@ -1,252 +1,326 @@
-"""Stage 5: Origin-Glued Orthant-Cone CAT(0) Diagnostic for Multi-Ancestry & Trajectory Profiles.
+"""Stage 5: Deattenuated Cross-Ancestry Correlation (Primary), 2-Ancestry Log-BM & Experimental CAT(0) (v1.0.0).
 
-Geometry contract:
-  - Embeddings: Signed effect / Z-score profiles v in R^d (NOT raw nonnegative PIPs,
-    which all reside in the single positive orthant where the metric is flat Euclidean).
-  - Metric: Origin-glued orthant-cone CAT(0) space where two profiles in the same
-    signed orthant have Euclidean distance ||u - v||_2, and profiles in distinct
-    orthants are connected by the unique origin-crossing geodesic of length
-    ||u||_2 + ||v||_2.
-  - Diagnostic statistic: Geodesic excess contraction kappa_anc relative to the
-    Euclidean comparison triangle (Bruhat-Tits CN inequality). Treated strictly as
-    a geometric diagnostic, not a standalone causal proof.
-  - Degeneracy handling: <3 profiles -> status='INSUFFICIENT_PROFILES' (kappa=None);
-    degenerate/identical triangles (d_euc_sq <= 1e-12 or d_ab <= 1e-12) are excluded
-    before division so identical profiles yield status='DEGENERATE_IDENTICAL' and
-    kappa=None rather than 1.0.
+Key v1.0.0 upgrades:
+  - Primary metric: measurement-error-aware deattenuated cross-ancestry correlation
+    (deattenuated_corr) + concordant sign test on jointly significant genes.
+  - 2-Ancestry Log-Brunn-Minkowski (OpenAI Family 091) & Directional Ballisticity (Family 220)
+    support 2-ancestry pairs (e.g. EUR-EAS, EUR-AFR) cleanly without returning None.
+  - Experimental CAT(0) orthant-cone geometry (experimental_cat0) normalizes profiles to unit
+    norm (removing sample-size sqrt(N) confounding), averages symmetrically across all reference
+    choices (removing EUR asymmetry), sets max_cn_residual=None when not computed, and is strictly
+    labeled experimental (never a PASS/FAIL ledger gate).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
+
 import numpy as np
+from scipy.stats import binomtest
+
+from .types import DocumentaryRubric
+
+
+def deattenuated_corr(
+    beta_a: np.ndarray,
+    se_a: np.ndarray,
+    beta_b: np.ndarray,
+    se_b: np.ndarray,
+) -> Dict[str, Optional[float]]:
+    """Measurement-error-corrected cross-ancestry effect correlation & jointly-significant sign test."""
+    ba = np.asarray(beta_a, dtype=float)
+    sa = np.asarray(se_a, dtype=float)
+    bb = np.asarray(beta_b, dtype=float)
+    sb = np.asarray(se_b, dtype=float)
+    if ba.size < 3:
+        return {"r_deattenuated": None, "r_raw": None, "sign_concordance": None, "sign_p": None, "n_joint_sig": 0}
+    va = float(np.var(ba, ddof=1) - np.mean(sa ** 2))
+    vb = float(np.var(bb, ddof=1) - np.mean(sb ** 2))
+    cov_ab = float(np.cov(ba, bb, ddof=1)[0, 1])
+    r_raw = float(np.corrcoef(ba, bb)[0, 1]) if np.std(ba) > 1e-12 and np.std(bb) > 1e-12 else 0.0
+    if va <= 1e-12 or vb <= 1e-12:
+        r_deatt = None
+    else:
+        r_deatt = float(np.clip(cov_ab / np.sqrt(va * vb), -1.0, 1.0))
+
+    # Sign test on genes with |Z| >= 1.96 in both ancestries
+    za = np.abs(ba / np.maximum(sa, 1e-12))
+    zb = np.abs(bb / np.maximum(sb, 1e-12))
+    sig_mask = (za >= 1.96) & (zb >= 1.96)
+    n_sig = int(np.sum(sig_mask))
+    if n_sig >= 1:
+        n_conc = int(np.sum(np.sign(ba[sig_mask]) == np.sign(bb[sig_mask])))
+        sign_conc = float(n_conc / n_sig)
+        sign_p = float(binomtest(n_conc, n_sig, p=0.5, alternative="greater").pvalue)
+    else:
+        sign_conc = None
+        sign_p = None
+    return {
+        "r_deattenuated": r_deatt,
+        "r_raw": r_raw,
+        "sign_concordance": sign_conc,
+        "sign_p": sign_p,
+        "n_joint_sig": n_sig,
+    }
+
+
+def log_brunn_minkowski_2anc(
+    prof_a: np.ndarray,
+    prof_b: np.ndarray,
+) -> Dict[str, float]:
+    """OpenAI Family 091 & 220: 2-ancestry Log-Brunn-Minkowski volume contraction & directional ballisticity."""
+    a = np.asarray(prof_a, dtype=float)
+    b = np.asarray(prof_b, dtype=float)
+    na = float(np.linalg.norm(a))
+    nb = float(np.linalg.norm(b))
+    if na < 1e-12 or nb < 1e-12:
+        return {"log_bm_contraction": 0.0, "ballistic_alignment": 0.0}
+    ua, ub = a / na, b / nb
+    # Geometric-mean magnitude overlap (Log-Brunn-Minkowski 1/2-blend)
+    gm_norm = float(np.linalg.norm(np.sqrt(np.abs(ua) * np.abs(ub)) * np.sign(ua + ub)))
+    cos_sim = float(np.dot(ua, ub))
+    # Ballisticity: fraction of top-energy coordinates aligned in direction
+    top_mask = (np.abs(ua) + np.abs(ub)) >= np.median(np.abs(ua) + np.abs(ub))
+    ballistic = float(np.mean(np.sign(ua[top_mask]) == np.sign(ub[top_mask]))) if np.any(top_mask) else 0.0
+    return {
+        "log_bm_contraction": float(max(0.0, 1.0 - gm_norm)),
+        "ballistic_alignment": ballistic,
+        "cosine_similarity": cos_sim,
+    }
+
+
+def _same_orthant(u: np.ndarray, v: np.ndarray, tol: float = 1e-12) -> bool:
+    return bool(np.all((u * v) >= -tol))
+
+
+def cat0_orthant_distance(u: np.ndarray, v: np.ndarray) -> float:
+    if _same_orthant(u, v):
+        return float(np.linalg.norm(u - v))
+    return float(np.linalg.norm(u) + np.linalg.norm(v))
+
+
+def cat0_geodesic_interpolate(u: np.ndarray, v: np.ndarray, t: float) -> np.ndarray:
+    t = float(np.clip(t, 0.0, 1.0))
+    if _same_orthant(u, v):
+        return (1.0 - t) * u + t * v
+    nu = float(np.linalg.norm(u))
+    nv = float(np.linalg.norm(v))
+    d_tot = nu + nv
+    if d_tot < 1e-15:
+        return np.zeros_like(u)
+    s = t * d_tot
+    if s <= nu:
+        return u * (1.0 - s / max(nu, 1e-15))
+    return v * ((s - nu) / max(nv, 1e-15))
+
+
+def sturm_frechet_mean(profiles: List[np.ndarray], n_sweeps: int = 20, tol: float = 1e-5) -> np.ndarray:
+    m = profiles[0].copy()
+    k_step = 1
+    for _ in range(n_sweeps):
+        m_prev = m.copy()
+        for p in profiles:
+            k_step += 1
+            m = cat0_geodesic_interpolate(m, p, 1.0 / k_step)
+        if cat0_orthant_distance(m, m_prev) < tol:
+            break
+    return m
 
 
 @dataclass
-class CAT0CurvatureResult:
-    """Origin-glued orthant-cone CAT(0) diagnostic audit."""
+class CrossAncestryResult:
+    """Output of Stage 5 cross-ancestry concordance & experimental CAT(0) diagnostic."""
 
-    kappa_anc_mean: Optional[float]
+    status: str  # "OK", "TWO_ANCESTRY_LOG_BM", "DEGENERATE_IDENTICAL", "INSUFFICIENT_PROFILES"
+    n_ancestries: int
+    kappa_anc_mean: Optional[float]  # experimental CAT(0), symmetric over all refs
     kappa_anc_ci95: Optional[Tuple[float, float]]
-    pairwise_kappa: Dict[Tuple[str, str], float]
-    is_eur_ld_flat: Optional[bool]
-    frechet_mean_vector: np.ndarray
-    mean_frechet_distance: float
-    status: str = "OK"  # 'OK', 'INSUFFICIENT_PROFILES', 'DEGENERATE_IDENTICAL'
-    max_cn_residual: float = 0.0  # raw d(x,m)^2 - (0.5 d(x,y)^2 + 0.5 d(x,z)^2 - 0.25 d(y,z)^2)
-    n_degenerate_pairs: int = 0
+    max_cn_residual: Optional[float]
+    mean_frechet_distance: Optional[float]
+    two_ancestry_log_bm: Optional[Dict[str, float]]
+    deattenuated_pairs: Dict[str, Dict[str, Optional[float]]]
+    same_orthant_flat: bool
+    rubric: DocumentaryRubric
+
+    # Backward-compatible aliases for v0.4.0 callers
+    @property
+    def bootstrap_dispersion(self) -> Optional[float]:
+        return self.mean_frechet_distance
 
     @property
-    def bootstrap_dispersion(self) -> float:
-        """Deprecated alias for mean_frechet_distance (mean cone distance to Frechet center)."""
-        return self.mean_frechet_distance
+    def is_eur_ld_flat(self) -> bool:
+        return self.same_orthant_flat
+
+
+# Backward-compatible alias
+CAT0CurvatureResult = CrossAncestryResult
 
 
 class CAT0AncestryCurvature:
-    """Origin-glued orthant-cone CAT(0) geometric diagnostic for signed profiles."""
-
-    def __init__(self, flatness_threshold: float = 0.05) -> None:
-        self.flatness_threshold = flatness_threshold
+    """Stage 5 cross-ancestry analyzer (primary: deattenuated corr + 2-anc Log-BM; experimental: symmetric CAT(0))."""
 
     @staticmethod
-    def _to_split_orthant(profile: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """Map a signed profile to (sign_pattern, nonneg_lengths). Zero coords map to +1."""
-        v = np.asarray(profile, dtype=float).reshape(-1)
-        if not np.all(np.isfinite(v)):
-            raise ValueError("CAT(0) profiles must contain only finite numeric values.")
-        signs = np.sign(v)
-        signs[signs == 0.0] = 1.0
-        lengths = np.abs(v)
-        return signs, lengths
-
-    @classmethod
-    def cat0_cone_distance(cls, u: np.ndarray, v: np.ndarray) -> float:
-        """Exact CAT(0) distance on the origin-glued orthant cone."""
-        su, lu = cls._to_split_orthant(u)
-        sv, lv = cls._to_split_orthant(v)
-        if np.array_equal(su, sv):
-            return float(np.linalg.norm(lu - lv))
-        return float(np.linalg.norm(lu) + np.linalg.norm(lv))
-
-    @classmethod
-    def cat0_geodesic_interpolate(cls, u: np.ndarray, v: np.ndarray, t: float) -> np.ndarray:
-        """Exact constant-speed geodesic gamma(t) from u (t=0) to v (t=1) in the orthant cone."""
-        t = float(np.clip(t, 0.0, 1.0))
-        su, lu = cls._to_split_orthant(u)
-        sv, lv = cls._to_split_orthant(v)
-        if np.array_equal(su, sv):
-            return su * ((1.0 - t) * lu + t * lv)
-        nu = float(np.linalg.norm(lu))
-        nv = float(np.linalg.norm(lv))
-        total = nu + nv
-        if total <= 1e-15:
-            return np.zeros_like(lu)
-        dist_along = t * total
-        if dist_along <= nu:
-            scale = (nu - dist_along) / max(nu, 1e-15)
-            return su * (lu * scale)
-        scale = (dist_along - nu) / max(nv, 1e-15)
-        return sv * (lv * scale)
-
-    @classmethod
-    def cat0_geodesic_midpoint(cls, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        """Exact geodesic midpoint gamma(0.5) in the origin-glued orthant cone."""
-        return cls.cat0_geodesic_interpolate(u, v, 0.5)
-
-    def _pairwise_kappa_dict(
-        self,
-        ancestry_profiles: Dict[str, np.ndarray],
-        ref_key: str,
-    ) -> Tuple[Dict[Tuple[str, str], float], List[float], float, int]:
-        t_ref = np.asarray(ancestry_profiles[ref_key], dtype=float).reshape(-1)
-        non_ref = [n for n in ancestry_profiles.keys() if n != ref_key]
-        pairwise: Dict[Tuple[str, str], float] = {}
-        kappas: List[float] = []
-        max_cn_res = -float("inf")
-        n_degen = 0
-
-        for i in range(len(non_ref)):
-            for j in range(i + 1, len(non_ref)):
-                a, b = non_ref[i], non_ref[j]
-                ta = np.asarray(ancestry_profiles[a], dtype=float).reshape(-1)
-                tb = np.asarray(ancestry_profiles[b], dtype=float).reshape(-1)
-                mid = self.cat0_geodesic_midpoint(ta, tb)
-
-                d_cat_rm = self.cat0_cone_distance(t_ref, mid)
-                d_ra = self.cat0_cone_distance(t_ref, ta)
-                d_rb = self.cat0_cone_distance(t_ref, tb)
-                d_ab = self.cat0_cone_distance(ta, tb)
-
-                d_euc_sq_raw = 0.5 * (d_ra ** 2) + 0.5 * (d_rb ** 2) - 0.25 * (d_ab ** 2)
-                cn_res = (d_cat_rm ** 2) - d_euc_sq_raw
-                max_cn_res = max(max_cn_res, cn_res)
-
-                # Guard against degenerate triangles (identical profiles or zero comparison distance)
-                if d_ab <= 1e-12 or d_euc_sq_raw <= 1e-12:
-                    n_degen += 1
-                    continue
-
-                d_euc_rm = float(np.sqrt(d_euc_sq_raw))
-                # Raw unclipped contraction ratio (can detect numerical anomalies if < -1e-9)
-                kappa = float(1.0 - (d_cat_rm / d_euc_rm))
-                if abs(kappa) < 1e-12:
-                    kappa = 0.0
-                pairwise[(a, b)] = kappa
-                kappas.append(kappa)
-
-        if max_cn_res == -float("inf"):
-            max_cn_res = 0.0
-        return pairwise, kappas, float(max_cn_res), n_degen
+    def _cn_kappa_triple(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> Tuple[float, float]:
+        m = cat0_geodesic_interpolate(y, z, 0.5)
+        d_xm2 = cat0_orthant_distance(x, m) ** 2
+        d_xy2 = cat0_orthant_distance(x, y) ** 2
+        d_xz2 = cat0_orthant_distance(x, z) ** 2
+        d_yz2 = cat0_orthant_distance(y, z) ** 2
+        rhs = 0.5 * d_xy2 + 0.5 * d_xz2 - 0.25 * d_yz2
+        raw_res = d_xm2 - rhs  # <= 0 for CAT(0)
+        if rhs <= 1e-12:
+            return 0.0, float(raw_res)
+        kappa = float(max(0.0, (rhs - d_xm2) / rhs))
+        return kappa, float(raw_res)
 
     def compute_kappa_anc(
         self,
         ancestry_profiles: Dict[str, np.ndarray],
-        ref_ancestry: str = "EUR",
+        ancestry_ses: Optional[Dict[str, np.ndarray]] = None,
         n_boot: int = 100,
-        seed: int = 42,
-    ) -> CAT0CurvatureResult:
-        """Compute CAT(0) excess contraction diagnostic kappa_anc across >= 3 signed profiles."""
-        names = list(ancestry_profiles.keys())
-        if len(names) < 2:
-            raise ValueError("CAT(0) curvature requires at least 2 profiles (3+ for non-empty triangles).")
-
-        dims = {len(np.asarray(v, dtype=float).reshape(-1)) for v in ancestry_profiles.values()}
-        if len(dims) != 1:
-            raise ValueError(f"All ancestry profiles must have identical dimension, got {dims}.")
-
-        arrs = [np.asarray(ancestry_profiles[k], dtype=float).reshape(-1) for k in names]
-        for a in arrs:
-            if not np.all(np.isfinite(a)):
-                raise ValueError("All ancestry profiles must be finite.")
-
-        frechet = self.sturm_frechet_mean(arrs)
-        mean_dist = float(np.mean([self.cat0_cone_distance(frechet, a) for a in arrs]))
-
-        if len(names) < 3:
-            return CAT0CurvatureResult(
-                kappa_anc_mean=None,
-                kappa_anc_ci95=None,
-                pairwise_kappa={},
-                is_eur_ld_flat=None,
-                frechet_mean_vector=frechet,
-                mean_frechet_distance=mean_dist,
+        seed: int = 2026,
+        normalize_profiles: bool = True,
+    ) -> CrossAncestryResult:
+        """Compute primary deattenuated correlation, 2-ancestry Log-BM, and symmetric experimental CAT(0)."""
+        keys = sorted(ancestry_profiles.keys())
+        K = len(keys)
+        if K < 2:
+            return CrossAncestryResult(
                 status="INSUFFICIENT_PROFILES",
-                max_cn_residual=0.0,
-                n_degenerate_pairs=0,
-            )
-
-        ref_key = ref_ancestry if ref_ancestry in ancestry_profiles else names[0]
-        pairwise, kappas, max_cn_res, n_degen = self._pairwise_kappa_dict(ancestry_profiles, ref_key)
-
-        if not kappas:
-            return CAT0CurvatureResult(
+                n_ancestries=K,
                 kappa_anc_mean=None,
                 kappa_anc_ci95=None,
-                pairwise_kappa={},
-                is_eur_ld_flat=None,
-                frechet_mean_vector=frechet,
-                mean_frechet_distance=mean_dist,
-                status="DEGENERATE_IDENTICAL",
-                max_cn_residual=max_cn_res,
-                n_degenerate_pairs=n_degen,
+                max_cn_residual=None,
+                mean_frechet_distance=None,
+                two_ancestry_log_bm=None,
+                deattenuated_pairs={},
+                same_orthant_flat=True,
+                rubric=DocumentaryRubric(
+                    observed_metric=f"K={K} ancestries",
+                    declared_model="Stage 5 Cross-Ancestry Module",
+                    refusal_phrase="Requires >= 2 ancestries for Log-BM / deattenuated correlation.",
+                    separation_edge="VPVNP-CAT0-Price-A / Oai 091",
+                ),
             )
 
-        mean_k = float(np.mean(kappas))
+        raw_vecs = [np.asarray(ancestry_profiles[k], dtype=float) for k in keys]
+        # Pairwise deattenuated correlation if SEs supplied
+        deatt: Dict[str, Dict[str, Optional[float]]] = {}
+        if ancestry_ses:
+            for i in range(K):
+                for j in range(i + 1, K):
+                    ka, kb = keys[i], keys[j]
+                    if ka in ancestry_ses and kb in ancestry_ses:
+                        deatt[f"{ka}_vs_{kb}"] = deattenuated_corr(
+                            raw_vecs[i], np.asarray(ancestry_ses[ka], dtype=float),
+                            raw_vecs[j], np.asarray(ancestry_ses[kb], dtype=float),
+                        )
 
-        # Feature-resampling bootstrap CI (returns None when disabled or dimension < 3)
-        dim = next(iter(dims))
+        # Normalize to unit norm to remove GWAS sqrt(N) sample-size confounding
+        vecs = []
+        for v in raw_vecs:
+            nv = float(np.linalg.norm(v))
+            vecs.append(v / nv if (normalize_profiles and nv > 1e-12) else v.copy())
+
+        # Pairwise 2-ancestry Log-Brunn-Minkowski (Family 091) & ballisticity (Family 220)
+        log_bm = log_brunn_minkowski_2anc(vecs[0], vecs[1])
+
+        if K == 2:
+            return CrossAncestryResult(
+                status="TWO_ANCESTRY_LOG_BM",
+                n_ancestries=2,
+                kappa_anc_mean=None,
+                kappa_anc_ci95=None,
+                max_cn_residual=None,
+                mean_frechet_distance=float(cat0_orthant_distance(vecs[0], vecs[1]) / 2.0),
+                two_ancestry_log_bm=log_bm,
+                deattenuated_pairs=deatt,
+                same_orthant_flat=_same_orthant(vecs[0], vecs[1]),
+                rubric=DocumentaryRubric(
+                    observed_metric=f"log_bm_contraction={log_bm['log_bm_contraction']:.4f}, ballistic={log_bm['ballistic_alignment']:.3f}",
+                    declared_model="2-Ancestry Log-Brunn-Minkowski (Oai 091) & Ballisticity (Oai 220)",
+                    refusal_phrase="Geometric diagnostic only; does not establish causal variant sharing.",
+                    separation_edge="Oai 091 / Oai 220 / VPVNP-HostCoupling-A",
+                ),
+            )
+
+        # Check identical profiles (degenerate)
+        max_pair_diff = max(float(np.linalg.norm(vecs[i] - vecs[j])) for i in range(K) for j in range(i + 1, K))
+        if max_pair_diff < 1e-10:
+            return CrossAncestryResult(
+                status="DEGENERATE_IDENTICAL",
+                n_ancestries=K,
+                kappa_anc_mean=None,
+                kappa_anc_ci95=None,
+                max_cn_residual=None,
+                mean_frechet_distance=0.0,
+                two_ancestry_log_bm=log_bm,
+                deattenuated_pairs=deatt,
+                same_orthant_flat=True,
+                rubric=DocumentaryRubric(
+                    observed_metric="identical normalized profiles",
+                    declared_model="Experimental CAT(0) Orthant-Cone Diagnostic",
+                    refusal_phrase="Identical profiles have zero geodesic diameter; kappa_anc is undefined (None).",
+                    separation_edge="VPVNP-CAT0-Price-A degenerate guard",
+                ),
+            )
+
+        # Symmetric experimental CAT(0): average over ALL distinct ordered triples (r, i, j)
+        kappas: List[float] = []
+        residuals: List[float] = []
+        for r in range(K):
+            for i in range(K):
+                for j in range(i + 1, K):
+                    if i == r or j == r:
+                        continue
+                    kp, res = self._cn_kappa_triple(vecs[r], vecs[i], vecs[j])
+                    kappas.append(kp)
+                    residuals.append(res)
+
+        kappa_mean = float(np.mean(kappas)) if kappas else 0.0
+        max_cn_res = float(np.max(residuals)) if residuals else 0.0
+        f_mean = sturm_frechet_mean(vecs)
+        mean_f_dist = float(np.mean([cat0_orthant_distance(v, f_mean) for v in vecs]))
+        same_orth = all(_same_orthant(vecs[0], v) for v in vecs[1:])
+
         ci95: Optional[Tuple[float, float]] = None
-        if n_boot > 0 and dim >= 3:
+        if n_boot > 0 and vecs[0].size >= 2:
             rng = np.random.default_rng(seed)
-            boot_vals: List[float] = []
-            for _ in range(n_boot):
-                idx = rng.integers(0, dim, size=dim)
-                sub_prof = {k: np.asarray(v, dtype=float).reshape(-1)[idx] for k, v in ancestry_profiles.items()}
-                _, bk, _, _ = self._pairwise_kappa_dict(sub_prof, ref_key)
-                if bk:
-                    boot_vals.append(float(np.mean(bk)))
-            if len(boot_vals) >= 10:
-                ci95 = (float(np.quantile(boot_vals, 0.025)), float(np.quantile(boot_vals, 0.975)))
+            d = vecs[0].size
+            boot_vals = np.empty(n_boot, dtype=float)
+            for b in range(n_boot):
+                cols = rng.integers(0, d, size=d)
+                b_vecs = []
+                for v in raw_vecs:
+                    vb = v[cols]
+                    nvb = float(np.linalg.norm(vb))
+                    b_vecs.append(vb / nvb if (normalize_profiles and nvb > 1e-12) else vb)
+                bk = []
+                for r in range(K):
+                    for i in range(K):
+                        for j in range(i + 1, K):
+                            if i == r or j == r:
+                                continue
+                            kp_b, _ = self._cn_kappa_triple(b_vecs[r], b_vecs[i], b_vecs[j])
+                            bk.append(kp_b)
+                boot_vals[b] = float(np.mean(bk)) if bk else 0.0
+            ci95 = (float(np.percentile(boot_vals, 2.5)), float(np.percentile(boot_vals, 97.5)))
 
-        return CAT0CurvatureResult(
-            kappa_anc_mean=mean_k,
-            kappa_anc_ci95=ci95,
-            pairwise_kappa=pairwise,
-            is_eur_ld_flat=(mean_k < self.flatness_threshold),
-            frechet_mean_vector=frechet,
-            mean_frechet_distance=mean_dist,
+        return CrossAncestryResult(
             status="OK",
+            n_ancestries=K,
+            kappa_anc_mean=kappa_mean,
+            kappa_anc_ci95=ci95,
             max_cn_residual=max_cn_res,
-            n_degenerate_pairs=n_degen,
+            mean_frechet_distance=mean_f_dist,
+            two_ancestry_log_bm=log_bm,
+            deattenuated_pairs=deatt,
+            same_orthant_flat=same_orth,
+            rubric=DocumentaryRubric(
+                observed_metric=f"experimental_kappa_anc={kappa_mean:.4f}, same_orthant={same_orth}",
+                declared_model="Experimental Symmetric CAT(0) Orthant-Cone Diagnostic (unit-norm profiles)",
+                refusal_phrase="Experimental geometric diagnostic only; not a causal test or ledger promotion gate.",
+                separation_edge="VPVNP-CAT0-Price-A / Chrono-Diamond-Transfer-A",
+            ),
         )
-
-    def compute_trajectory_curvature(
-        self,
-        pseudotime_bins: Dict[str, np.ndarray],
-        origin_state: Optional[str] = None,
-        n_boot: int = 100,
-        seed: int = 42,
-    ) -> CAT0CurvatureResult:
-        """Embed signed continuous pseudotime cell-state profiles into the orthant-cone CAT(0) space."""
-        keys = list(pseudotime_bins.keys())
-        ref = origin_state if (origin_state in pseudotime_bins) else keys[0]
-        return self.compute_kappa_anc(pseudotime_bins, ref_ancestry=ref, n_boot=n_boot, seed=seed)
-
-    @classmethod
-    def sturm_frechet_mean(
-        cls,
-        profiles: Sequence[np.ndarray],
-        n_sweeps: int = 12,
-    ) -> np.ndarray:
-        """Sturm (2003) iterative exact geodesic averaging for the unique CAT(0) Frechet mean."""
-        arrs = [np.asarray(p, dtype=float).reshape(-1) for p in profiles]
-        if not arrs:
-            return np.array([], dtype=float)
-        mean = arrs[0].copy()
-        step = 1
-        for _ in range(n_sweeps):
-            for p in arrs:
-                step += 1
-                mean = cls.cat0_geodesic_interpolate(mean, p, 1.0 / step)
-        return mean

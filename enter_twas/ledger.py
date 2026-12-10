@@ -1,203 +1,277 @@
-"""Stage 6: Dual-Ledger H1/H2/H3 Evidence Rules, SHA256 Manifest, CSV & MASTER Summary.
-
-Enforces runtime invariant BAR_INCREMENT = 0 and bot_MISS != 0.0 across JSON/CSV
-serialization (allow_nan=False). Screened-out or unfitted genes can NEVER receive
-H2 promotion via max(PIP, PP.H4); every gate is explicitly logged as PASS, FAIL,
-or NOT_EVALUATED.
-"""
+"""Stage 6: Deterministic Dual-Ledger Exporter (H0/H1/H2 + Orthogonal H3 Flag, Config Hash & Sector Certs, v1.0.0)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+import csv
+import datetime as dt
 import hashlib
 import json
 import math
-import os
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
-import pandas as pd
+
+import numpy as np
 
 from .types import (
     BAR_INCREMENT,
+    DocumentaryRubric,
     H3ClinicalEvidence,
     LedgerTier,
+    MaybeFloat,
     MissingReason,
     MissingSentinel,
     is_missing,
 )
 
 
+def _normalize_json_val(v: Any) -> Any:
+    """Normalize MissingSentinel, numpy scalars, and finite primitives for strict allow_nan=False JSON."""
+    if isinstance(v, MissingSentinel):
+        return v.to_dict()
+    if isinstance(v, (np.bool_, bool)):
+        return bool(v)
+    if isinstance(v, (np.integer, int)):
+        return int(v)
+    if isinstance(v, (np.floating, float)):
+        fv = float(v)
+        if not math.isfinite(fv):
+            return {"sentinel": MissingReason.INVALID_INPUT.value, "detail": "non-finite float"}
+        return fv
+    if isinstance(v, dict):
+        return {str(k): _normalize_json_val(val) for k, val in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_normalize_json_val(x) for x in v]
+    return v
+
+
 @dataclass
 class LedgerRecord:
-    """Single audited gene-level output bound to H1/H2/H3 evidence rules."""
+    """Auditable dual-ledger gene record separating observed signature from mechanistic claim."""
 
     gene_id: str
-    tier: LedgerTier
-    pip: object  # float or MissingSentinel
-    f_stat: object
-    pp_h4: object
-    ld_epsilon_op: object  # float or MissingSentinel
-    cone_discordance: bool
-    block_id: Optional[str] = None
-    fit_status: str = "FITTED"  # 'FITTED', 'SCREENED_OUT', 'INVALID_INPUT'
-    twas_z: object = None       # float, None, or MissingSentinel
-    selective_fdr_pass: Optional[bool] = None
-    locus_kappa_anc: Optional[float] = None  # strictly locus-level, never run-level
-    h2_route: Optional[str] = None  # 'JOINT_FINEMAP_H2', 'EXTERNAL_COLOC_ONLY_UNFITTED', or None
-    gate_statuses: Dict[str, str] = field(default_factory=dict)
+    block_id: str
+    cone_key: str
+    fit_status: str  # "FITTED" or "SCREENED_OUT"
+    tier: LedgerTier  # H0, H1, or H2
+    pip: MaybeFloat
+    f_stat: MaybeFloat
+    pp_h4: MaybeFloat
+    ld_eps_g: MaybeFloat
+    twas_z: MaybeFloat
+    twas_p: MaybeFloat
+    gw_bh_pass: Optional[bool]
+    selective_bh_pass: Optional[bool]
+    cv_r2_pass: Optional[bool]
+    primary_cone_discordance: bool
+    glassy_ld_jamming: bool
+    h2_route: Optional[str]
+    gate_statuses: Dict[str, str]
+    has_h3_evidence: bool
     h3_clinical: List[H3ClinicalEvidence] = field(default_factory=list)
+    observed_signature: Dict[str, Any] = field(default_factory=dict)
+    mechanistic_claim: Dict[str, Any] = field(default_factory=dict)
+    sector_certificate: str = ""
+    rubric: Optional[DocumentaryRubric] = None
     notes: List[str] = field(default_factory=list)
-
-    @property
-    def kappa_anc(self) -> Optional[float]:
-        """Backward-compatible alias for locus_kappa_anc."""
-        return self.locus_kappa_anc
 
 
 class DualLedgerExporter:
-    """Enforces H1 -> H2 evidence gates, bot != 0.0 strict JSON serialization, SHA256 & DEVIATIONS.md."""
+    """Enforces H0/H1/H2 evidence rules, BAR_INCREMENT=0, orthogonal H3 flag, and byte-identical JSON exports."""
 
     def __init__(
         self,
         min_f_stat: float = 10.0,
         min_pip: float = 0.80,
         min_pph4: float = 0.80,
-        max_ld_epsilon: float = 0.20,
+        max_ld_eps_g: float = 0.25,
         require_coloc_for_h2: bool = False,
-        min_pip_or_pph4: Optional[float] = None,
+        min_cv_r2: float = 0.01,
+        max_cv_p: float = 0.05,
     ) -> None:
         self.min_f_stat = min_f_stat
-        self.min_pip = min_pip_or_pph4 if min_pip_or_pph4 is not None else min_pip
-        self.min_pph4 = min_pip_or_pph4 if min_pip_or_pph4 is not None else min_pph4
-        self.max_ld_epsilon = max_ld_epsilon
+        self.min_pip = min_pip
+        self.min_pph4 = min_pph4
+        self.max_ld_eps_g = max_ld_eps_g
         self.require_coloc_for_h2 = require_coloc_for_h2
+        self.min_cv_r2 = min_cv_r2
+        self.max_cv_p = max_cv_p
+
+    def config_dict(self) -> Dict[str, Any]:
+        return {
+            "bar_increment": BAR_INCREMENT,
+            "min_f_stat": self.min_f_stat,
+            "min_pip": self.min_pip,
+            "min_pph4": self.min_pph4,
+            "max_ld_eps_g": self.max_ld_eps_g,
+            "require_coloc_for_h2": self.require_coloc_for_h2,
+            "min_cv_r2": self.min_cv_r2,
+            "max_cv_p": self.max_cv_p,
+        }
+
+    def config_sha256(self) -> str:
+        raw = json.dumps(self.config_dict(), sort_keys=True, allow_nan=False).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
 
     def classify_record(
         self,
         gene_id: str,
-        pip: object,
-        f_stat: object,
-        pp_h4: object,
-        ld_epsilon_op: object,
-        cone_discordance: bool,
-        kappa_anc: Optional[float] = None,
-        twas_z: object = None,
-        selective_fdr_pass: Optional[bool] = None,
-        h3_clinical: Optional[Sequence[H3ClinicalEvidence]] = None,
-        block_id: Optional[str] = None,
-        fit_status: str = "FITTED",
+        block_id: str,
+        fit_status: str,
+        pip: MaybeFloat,
+        f_stat: MaybeFloat,
+        pp_h4: MaybeFloat,
+        ld_eps_g: MaybeFloat,
+        twas_z: MaybeFloat,
+        twas_p: MaybeFloat,
+        gw_bh_pass: Optional[bool],
+        selective_bh_pass: Optional[bool],
+        primary_cone_discordance: bool,
         cone_evaluated: bool = True,
+        glassy_ld_jamming: bool = False,
+        cv_r2: Optional[float] = None,
+        cv_p: Optional[float] = None,
+        cone_key: str = "default",
+        h3_clinical: Optional[Sequence[H3ClinicalEvidence]] = None,
     ) -> LedgerRecord:
-        """Apply explicit H1/H2 evidence rules; screened-out genes can NEVER receive H2."""
+        """Apply strict H0 -> H1 -> H2 evidence rules with orthogonal H3 flag and dual-ledger separation."""
         notes: List[str] = []
-        h3_list = list(h3_clinical) if h3_clinical else []
+        h3_list = list(h3_clinical or [])
+        has_h3 = len(h3_list) > 0
+
+        # Predictivity gate (if individual-level CV R^2 provided)
+        if cv_r2 is not None and cv_p is not None:
+            cv_ok: Optional[bool] = bool(cv_r2 >= self.min_cv_r2 and cv_p < self.max_cv_p)
+        else:
+            cv_ok = None
+
+        # H1 gate: requires TWAS significance (GW-BH or Selective-BH) AND predictivity gate (when evaluated)
+        sig_ok = bool(gw_bh_pass is True or selective_bh_pass is True)
+        h1_ok = sig_ok and (cv_ok is not False)
+
+        f_ok = (not is_missing(f_stat)) and (float(f_stat) >= self.min_f_stat)  # type: ignore[arg-type]
+        pph4_ok = (not is_missing(pp_h4)) and (float(pp_h4) >= self.min_pph4)  # type: ignore[arg-type]
+        eps_ok = (not is_missing(ld_eps_g)) and (float(ld_eps_g) < self.max_ld_eps_g)  # type: ignore[arg-type]
 
         gates: Dict[str, str] = {
-            "finemap": "PASS" if fit_status == "FITTED" else "NOT_EVALUATED",
-            "f_stat": "NOT_EVALUATED",
-            "pip": "NOT_EVALUATED",
-            "coloc_pph4": "NOT_EVALUATED",
-            "ld_audit": "NOT_EVALUATED",
-            "cone_audit": ("FAIL" if cone_discordance else "PASS") if cone_evaluated else "NOT_EVALUATED",
-            "ancestry_cat0": "NOT_EVALUATED" if kappa_anc is None else ("PASS" if kappa_anc > 0.0 else "FAIL"),
+            "twas_fdr": "PASS" if sig_ok else "FAIL",
+            "weight_cv_r2": "NOT_EVALUATED" if cv_ok is None else ("PASS" if cv_ok else "FAIL"),
+            "f_stat": "NOT_EVALUATED" if is_missing(f_stat) else ("PASS" if f_ok else "FAIL"),
+            "coloc_pph4": "NOT_EVALUATED" if is_missing(pp_h4) else ("PASS" if pph4_ok else "FAIL"),
+            "cone_audit": "NOT_EVALUATED" if not cone_evaluated else ("FAIL" if primary_cone_discordance else "PASS"),
+            "ld_eps_g": "NOT_EVALUATED" if is_missing(ld_eps_g) else ("PASS" if eps_ok else "FAIL"),
+            "tap_jamming": "FAIL" if glassy_ld_jamming else "PASS",
         }
 
-        # Evaluate F-stat and PP.H4 gates cleanly without numeric coercion of sentinels
-        f_ok = False
-        if not is_missing(f_stat):
-            f_f = float(f_stat)  # type: ignore[arg-type]
-            f_ok = f_f >= self.min_f_stat
-            gates["f_stat"] = "PASS" if f_ok else "FAIL"
-            if not f_ok:
-                notes.append(f"F={f_f:.2f} < {self.min_f_stat}")
-        else:
-            notes.append("F-stat missing (bot != 0.0)")
-
-        pph4_ok = False
-        if not is_missing(pp_h4):
-            pph4_f = float(pp_h4)  # type: ignore[arg-type]
-            pph4_ok = pph4_f >= self.min_pph4
-            gates["coloc_pph4"] = "PASS" if pph4_ok else "FAIL"
-
-        # Block screened-out or unfitted genes from H2 regardless of external PP.H4
-        if fit_status != "FITTED" or is_missing(pip) or is_missing(ld_epsilon_op):
-            route = "EXTERNAL_COLOC_ONLY_UNFITTED" if (f_ok and pph4_ok) else None
-            notes.append(
-                f"Remains H1: fit_status={fit_status} (PIP/LD not evaluated; cannot clear joint H2 gate)"
-            )
-            if route:
-                notes.append(
-                    "External colocalization meets PP.H4 threshold, reported separately without fine-mapping H2 promotion."
-                )
+        # Screened-out or unfitted gene can NEVER receive H2!
+        if fit_status != "FITTED" or is_missing(pip):
+            gates["pip"] = "NOT_EVALUATED"
+            tier = LedgerTier.H1_ASSOCIATION if h1_ok else LedgerTier.H0_NO_EVIDENCE
+            h2_route = "EXTERNAL_COLOC_ONLY_UNFITTED" if (f_ok and pph4_ok) else None
+            if h2_route:
+                notes.append("Blocked from H2: block was SCREENED_OUT; external PP.H4 cannot bypass fine-mapping.")
+            sector_cert = hashlib.sha256(f"{gene_id}|{block_id}|{cone_key}|{tier.value}".encode()).hexdigest()[:16]
             return LedgerRecord(
                 gene_id=gene_id,
                 block_id=block_id,
+                cone_key=cone_key,
                 fit_status=fit_status,
-                tier=LedgerTier.H1_ASSOCIATION,
+                tier=tier,
                 pip=pip,
                 f_stat=f_stat,
                 pp_h4=pp_h4,
-                ld_epsilon_op=ld_epsilon_op,
-                cone_discordance=cone_discordance,
+                ld_eps_g=ld_eps_g,
                 twas_z=twas_z,
-                selective_fdr_pass=selective_fdr_pass,
-                locus_kappa_anc=kappa_anc,
-                h2_route=route,
+                twas_p=twas_p,
+                gw_bh_pass=gw_bh_pass,
+                selective_bh_pass=selective_bh_pass,
+                cv_r2_pass=cv_ok,
+                primary_cone_discordance=primary_cone_discordance,
+                glassy_ld_jamming=glassy_ld_jamming,
+                h2_route=h2_route,
                 gate_statuses=gates,
+                has_h3_evidence=has_h3,
                 h3_clinical=h3_list,
+                observed_signature={"twas_z": twas_z, "twas_p": twas_p, "fit_status": fit_status},
+                mechanistic_claim={"tier": tier.value, "h2_route": h2_route, "bar_increment": BAR_INCREMENT},
+                sector_certificate=sector_cert,
+                rubric=DocumentaryRubric(
+                    observed_metric=f"fit_status={fit_status}, tier={tier.value}",
+                    declared_model="Dual-Ledger H0/H1/H2 evidence rules",
+                    refusal_phrase="Unfitted block refuses H2 promotion regardless of external PP.H4.",
+                    separation_edge="Dual-Ledger-Selector-Quarantine-A / Oai290-A",
+                ),
                 notes=notes,
             )
 
         pip_f = float(pip)  # type: ignore[arg-type]
-        eps_f = float(ld_epsilon_op)  # type: ignore[arg-type]
         pip_ok = pip_f >= self.min_pip
-        ld_ok = eps_f < self.max_ld_epsilon
         gates["pip"] = "PASS" if pip_ok else "FAIL"
-        gates["ld_audit"] = "PASS" if ld_ok else "FAIL"
 
-        can_promote = True
-        if not f_ok:
-            can_promote = False
-        if not pip_ok:
-            can_promote = False
-            notes.append(f"PIP={pip_f:.3f} < {self.min_pip}")
+        can_h2 = h1_ok and f_ok and pip_ok and eps_ok and (not primary_cone_discordance) and (not glassy_ld_jamming)
         if self.require_coloc_for_h2 and not pph4_ok:
-            can_promote = False
-            notes.append(f"Coloc PP.H4 required and failed/missing (< {self.min_pph4})")
-        if cone_discordance:
-            can_promote = False
-            notes.append("Blocked by Pos-Split-A cone discordance")
-        if not ld_ok:
-            can_promote = False
-            notes.append(f"LD audit eps_op={eps_f:.3f} >= {self.max_ld_epsilon}")
+            can_h2 = False
+            notes.append(f"Coloc PP.H4 required and failed/missing (< {self.min_pph4}).")
+        if not h1_ok:
+            notes.append("Did not pass H1 TWAS FDR / weight-predictivity gate.")
+        if not f_ok:
+            notes.append(f"F-stat failed or missing (< {self.min_f_stat}).")
+        if not pip_ok:
+            notes.append(f"PIP={pip_f:.3f} < {self.min_pip}.")
+        if not eps_ok:
+            notes.append(f"Gene LD sensitivity eps_g failed/missing (>= {self.max_ld_eps_g}).")
+        if primary_cone_discordance:
+            notes.append("Blocked by primary-cone polarity discordance.")
+        if glassy_ld_jamming:
+            notes.append("Blocked by TAP spin-glass LD jamming (tap_max_eig >= 1.0).")
 
-        tier = LedgerTier.H2_CAUSAL_COLOC if can_promote else LedgerTier.H1_ASSOCIATION
-        h2_route = "JOINT_FINEMAP_H2" if can_promote else None
-        if can_promote:
-            notes.append("Met prespecified H2 evidence criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0)")
+        if can_h2:
+            tier = LedgerTier.H2_FINEMAP_COLOC
+            h2_route = "JOINT_FINEMAP_H2"
+            notes.append("Met prespecified H2 criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0).")
+        elif h1_ok:
+            tier = LedgerTier.H1_ASSOCIATION
+            h2_route = None
+        else:
+            tier = LedgerTier.H0_NO_EVIDENCE
+            h2_route = None
 
+        sector_cert = hashlib.sha256(f"{gene_id}|{block_id}|{cone_key}|{tier.value}|{pip_f:.6f}".encode()).hexdigest()[:16]
         return LedgerRecord(
             gene_id=gene_id,
             block_id=block_id,
+            cone_key=cone_key,
             fit_status=fit_status,
             tier=tier,
             pip=pip_f,
-            f_stat=(f_stat if isinstance(f_stat, MissingSentinel) else float(f_stat)),
+            f_stat=f_stat,
             pp_h4=pp_h4,
-            ld_epsilon_op=eps_f,
-            cone_discordance=cone_discordance,
+            ld_eps_g=ld_eps_g,
             twas_z=twas_z,
-            selective_fdr_pass=selective_fdr_pass,
-            locus_kappa_anc=kappa_anc,
+            twas_p=twas_p,
+            gw_bh_pass=gw_bh_pass,
+            selective_bh_pass=selective_bh_pass,
+            cv_r2_pass=cv_ok,
+            primary_cone_discordance=primary_cone_discordance,
+            glassy_ld_jamming=glassy_ld_jamming,
             h2_route=h2_route,
             gate_statuses=gates,
+            has_h3_evidence=has_h3,
             h3_clinical=h3_list,
+            observed_signature={"twas_z": twas_z, "twas_p": twas_p, "pip": pip_f, "ld_eps_g": ld_eps_g},
+            mechanistic_claim={"tier": tier.value, "h2_route": h2_route, "bar_increment": BAR_INCREMENT},
+            sector_certificate=sector_cert,
+            rubric=DocumentaryRubric(
+                observed_metric=f"PIP={pip_f:.3f}, tier={tier.value}, has_h3={has_h3}",
+                declared_model="Dual-Ledger H0/H1/H2 prespecified evidence rules (BAR_INCREMENT=0)",
+                refusal_phrase="H2 is a statistical fine-mapping tier, not a closed causal or clinical proof.",
+                separation_edge="Dual-Ledger-DM-Capacity-A / Oai280-A / Oai290-A",
+            ),
             notes=notes,
         )
 
     @staticmethod
-    def sha256_file(path: str, chunk_size: int = 1 << 20) -> str:
-        """Compute streaming SHA256 digest of a file."""
+    def sha256_file(path: str | Path, chunk_size: int = 1 << 20) -> str:
         h = hashlib.sha256()
         with open(path, "rb") as fh:
             while True:
@@ -207,188 +281,204 @@ class DualLedgerExporter:
                 h.update(chunk)
         return h.hexdigest()
 
-    @staticmethod
-    def _serialize_val(v: Any) -> Any:
-        if isinstance(v, MissingSentinel):
-            return {"sentinel": v.reason.value, "detail": v.detail}
-        if isinstance(v, (float, int)) and not isinstance(v, bool):
-            if not math.isfinite(float(v)):
-                return {"sentinel": MissingReason.INVALID_INPUT.value, "detail": f"non-finite value {v}"}
-        return v
-
-    @staticmethod
-    def _csv_val(v: Any) -> Any:
-        if isinstance(v, MissingSentinel):
-            return f"BOT:{v.reason.value}"
-        if isinstance(v, float) and not math.isfinite(v):
-            return f"BOT:{MissingReason.INVALID_INPUT.value}"
-        return v
-
-    def export_bundle(
+    def export_all(
         self,
-        output_dir: str,
         records: Sequence[LedgerRecord],
-        cache_paths: Sequence[str] = (),
-        deviations: Sequence[str] = (),
+        output_dir: str | Path,
         study_name: str = "Enter-TWAS",
-        stage_manifest: Optional[Dict[str, str]] = None,
+        package_version: str = "1.0.0",
+        deviations: Sequence[str] = (),
+        run_log: Sequence[str] = (),
+        stage_manifest: Optional[Dict[str, Any]] = None,
+        extra_metadata: Optional[Dict[str, Any]] = None,
+        cache_paths: Sequence[str] = (),
     ) -> Dict[str, str]:
-        """Write ledger.json (allow_nan=False), ledger_genes.csv, cache_manifest.json, DEVIATIONS.md, MASTER_summary.txt."""
-        os.makedirs(output_dir, exist_ok=True)
-        ts = datetime.now(timezone.utc).isoformat()
+        """Export byte-identical deterministic ledger.json (timestamps isolated in run_meta.json) + SHA256 manifest."""
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
 
-        n_h1 = sum(1 for r in records if r.tier == LedgerTier.H1_ASSOCIATION)
-        n_h2 = sum(1 for r in records if r.tier == LedgerTier.H2_CAUSAL_COLOC)
-        n_h3 = sum(1 for r in records if r.tier == LedgerTier.H3_CLINICAL_SAFETY)
+        # Enforce unique (gene_id, cone_key, block_id) keys
+        seen_keys = set()
+        for r in records:
+            k = (r.gene_id, r.cone_key, r.block_id)
+            if k in seen_keys:
+                raise ValueError(f"Duplicate ledger record key detected: {k}")
+            seen_keys.add(k)
 
+        tier_counts = {
+            "H0": sum(1 for r in records if r.tier == LedgerTier.H0_NO_EVIDENCE),
+            "H1": sum(1 for r in records if r.tier == LedgerTier.H1_ASSOCIATION),
+            "H2": sum(1 for r in records if r.tier == LedgerTier.H2_FINEMAP_COLOC),
+            "H3_FLAGGED": sum(1 for r in records if r.has_h3_evidence),
+        }
+
+        # Deterministic ledger payload (NO UTC timestamp inside ledger.json -> byte-identical across reruns!)
         ledger_payload = {
-            "schema": "enter_twas.dual_ledger.v3",
             "study_name": study_name,
+            "package_version": package_version,
             "bar_increment": BAR_INCREMENT,
-            "generated_utc": ts,
-            "stage_manifest": stage_manifest or {},
-            "summary": {
-                "total_records": len(records),
-                "tier_h1": n_h1,
-                "tier_h2": n_h2,
-                "tier_h3": n_h3,
-                "records_with_orthogonal_h3_evidence": sum(1 for r in records if r.h3_clinical),
-            },
+            "config": self.config_dict(),
+            "config_sha256": self.config_sha256(),
+            "tier_counts": tier_counts,
+            "stage_manifest": _normalize_json_val(stage_manifest or {}),
+            "extra_metadata": _normalize_json_val(extra_metadata or {}),
             "records": [
-                {
-                    "block_id": r.block_id,
+                _normalize_json_val({
                     "gene_id": r.gene_id,
+                    "block_id": r.block_id,
+                    "cone_key": r.cone_key,
                     "fit_status": r.fit_status,
                     "tier": r.tier.value,
+                    "pip": r.pip,
+                    "f_stat": r.f_stat,
+                    "pp_h4": r.pp_h4,
+                    "ld_eps_g": r.ld_eps_g,
+                    "twas_z": r.twas_z,
+                    "twas_p": r.twas_p,
+                    "gw_bh_pass": r.gw_bh_pass,
+                    "selective_bh_pass": r.selective_bh_pass,
+                    "cv_r2_pass": r.cv_r2_pass,
+                    "primary_cone_discordance": r.primary_cone_discordance,
+                    "glassy_ld_jamming": r.glassy_ld_jamming,
                     "h2_route": r.h2_route,
                     "gate_statuses": r.gate_statuses,
-                    "twas_z": self._serialize_val(r.twas_z),
-                    "selective_fdr_pass": r.selective_fdr_pass,
-                    "pip": self._serialize_val(r.pip),
-                    "f_stat": self._serialize_val(r.f_stat),
-                    "pp_h4": self._serialize_val(r.pp_h4),
-                    "ld_epsilon_op": self._serialize_val(r.ld_epsilon_op),
-                    "cone_discordance": r.cone_discordance,
-                    "locus_kappa_anc": self._serialize_val(r.locus_kappa_anc),
+                    "has_h3_evidence": r.has_h3_evidence,
                     "h3_clinical": [
                         {
                             "drug_or_intervention": h.drug_or_intervention,
                             "source": h.source,
-                            "safety_gate_passed": h.safety_gate_passed,
-                            "effect_summary": h.effect_summary,
-                            "disproportionality_ror": self._serialize_val(h.disproportionality_ror),
+                            "direction": h.direction,
+                            "summary": h.summary,
+                            "evidence_grade": h.evidence_grade,
                         }
                         for h in r.h3_clinical
                     ],
+                    "observed_signature": r.observed_signature,
+                    "mechanistic_claim": r.mechanistic_claim,
+                    "sector_certificate": r.sector_certificate,
+                    "rubric": r.rubric.to_dict() if r.rubric else None,
                     "notes": r.notes,
-                }
+                })
                 for r in records
             ],
         }
-        ledger_path = os.path.join(output_dir, "ledger.json")
-        with open(ledger_path, "w", encoding="utf-8") as fh:
-            json.dump(ledger_payload, fh, indent=2, allow_nan=False)
 
-        csv_rows = [
-            {
-                "block_id": r.block_id,
-                "gene_id": r.gene_id,
-                "fit_status": r.fit_status,
-                "tier": r.tier.value,
-                "h2_route": r.h2_route or "",
-                "twas_z": self._csv_val(r.twas_z),
-                "selective_fdr_pass": r.selective_fdr_pass,
-                "pip": self._csv_val(r.pip),
-                "f_stat": self._csv_val(r.f_stat),
-                "pp_h4": self._csv_val(r.pp_h4),
-                "ld_epsilon_op": self._csv_val(r.ld_epsilon_op),
-                "cone_discordance": r.cone_discordance,
-                "locus_kappa_anc": self._csv_val(r.locus_kappa_anc),
-                "n_h3_clinical": len(r.h3_clinical),
-                "notes": " | ".join(r.notes),
-            }
-            for r in records
+        ledger_json_path = out / "ledger.json"
+        ledger_json_path.write_text(
+            json.dumps(ledger_payload, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8"
+        )
+
+        # CSV table
+        csv_path = out / "ledger_genes.csv"
+        fieldnames = [
+            "gene_id", "block_id", "cone_key", "fit_status", "tier", "h2_route",
+            "twas_z", "twas_p", "gw_bh_pass", "selective_bh_pass", "pip", "f_stat",
+            "pp_h4", "ld_eps_g", "primary_cone_discordance", "glassy_ld_jamming",
+            "has_h3_evidence", "sector_certificate",
         ]
-        csv_path = os.path.join(output_dir, "ledger_genes.csv")
-        pd.DataFrame(csv_rows).to_csv(csv_path, index=False)
-
-        manifest_entries: List[Dict[str, Any]] = []
-        for p in cache_paths:
-            if os.path.exists(p):
-                manifest_entries.append({
-                    "path": p,
-                    "status": "PRESENT",
-                    "bytes": os.path.getsize(p),
-                    "sha256": self.sha256_file(p),
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fieldnames)
+            w.writeheader()
+            for r in records:
+                def _fmt(val: Any) -> str:
+                    if isinstance(val, MissingSentinel):
+                        return val.reason.value
+                    return "" if val is None else str(val)
+                w.writerow({
+                    "gene_id": r.gene_id,
+                    "block_id": r.block_id,
+                    "cone_key": r.cone_key,
+                    "fit_status": r.fit_status,
+                    "tier": r.tier.value,
+                    "h2_route": r.h2_route or "",
+                    "twas_z": _fmt(r.twas_z),
+                    "twas_p": _fmt(r.twas_p),
+                    "gw_bh_pass": _fmt(r.gw_bh_pass),
+                    "selective_bh_pass": _fmt(r.selective_bh_pass),
+                    "pip": _fmt(r.pip),
+                    "f_stat": _fmt(r.f_stat),
+                    "pp_h4": _fmt(r.pp_h4),
+                    "ld_eps_g": _fmt(r.ld_eps_g),
+                    "primary_cone_discordance": str(r.primary_cone_discordance),
+                    "glassy_ld_jamming": str(r.glassy_ld_jamming),
+                    "has_h3_evidence": str(r.has_h3_evidence),
+                    "sector_certificate": r.sector_certificate,
                 })
-            else:
-                manifest_entries.append({
-                    "path": p,
-                    "status": "PENDING_EXTERNAL",
-                    "bytes": None,
-                    "sha256": None,
-                })
 
-        manifest_path = os.path.join(output_dir, "cache_manifest.json")
-        with open(manifest_path, "w", encoding="utf-8") as fh:
-            json.dump(
-                {"generated_utc": ts, "bar_increment": BAR_INCREMENT, "files": manifest_entries},
-                fh,
-                indent=2,
-                allow_nan=False,
-            )
-
+        # DEVIATIONS.md (actual deviations separated from run_log)
+        dev_path = out / "DEVIATIONS.md"
         dev_lines = [
-            "# Enter-TWAS DEVIATIONS.md",
-            f"- Study: {study_name}",
-            f"- Generated UTC: {ts}",
-            f"- Standing Runtime Invariant: `BAR_INCREMENT = {BAR_INCREMENT}` (`bot_MISS != 0.0`)",
+            f"# {study_name} — Deviations & Run Log (v{package_version})",
             "",
-            "## Logged Deviations & Quarantines",
+            "## Deviations",
         ]
         if deviations:
-            for d in deviations:
-                dev_lines.append(f"- {d}")
+            dev_lines.extend(f"- {d}" for d in deviations)
         else:
             dev_lines.append("- None recorded.")
-
-        dev_path = os.path.join(output_dir, "DEVIATIONS.md")
-        with open(dev_path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(dev_lines) + "\n")
-
-        summary_lines = [
-            "=" * 88,
-            f"ENTER-TWAS MASTER SUMMARY ({study_name})",
-            f"Generated UTC     : {ts}",
-            f"Runtime Invariant : BAR_INCREMENT = {BAR_INCREMENT} | bot_MISS != 0.0",
-            "=" * 88,
-            f"Total Genes Audited : {len(records)}",
-            f"  Tier H1 (Assoc)   : {n_h1}",
-            f"  Tier H2 (Met Crit): {n_h2}",
-            f"  Tier H3 (Clin)    : {n_h3} (orthogonal; attached on {sum(1 for r in records if r.h3_clinical)} genes)",
-            "",
-            "Genes Meeting Prespecified H2 Evidence Criteria:",
-        ]
-        h2_recs = [r for r in records if r.tier == LedgerTier.H2_CAUSAL_COLOC]
-        if h2_recs:
-            for r in h2_recs:
-                eps_str = f"{r.ld_epsilon_op:.4f}" if isinstance(r.ld_epsilon_op, float) else str(r.ld_epsilon_op)
-                summary_lines.append(
-                    f"  - [{r.block_id}] {r.gene_id}: PIP={r.pip}, F={r.f_stat}, PP.H4={r.pp_h4}, "
-                    f"Z={r.twas_z}, eps_op={eps_str}, route={r.h2_route}"
-                )
+        dev_lines.extend(["", "## Informational Run Log"])
+        if run_log:
+            dev_lines.extend(f"- {l}" for l in run_log)
         else:
-            summary_lines.append("  - None cleared prespecified H2 gates.")
-        summary_lines.extend(["", "Deviations:"])
-        summary_lines.extend([f"  - {d}" for d in deviations] or ["  - None."])
-        summary_path = os.path.join(output_dir, "MASTER_summary.txt")
-        with open(summary_path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(summary_lines) + "\n")
+            dev_lines.append("- Standard pipeline execution.")
+        dev_path.write_text("\n".join(dev_lines) + "\n", encoding="utf-8")
+
+        # MASTER_summary.txt
+        summary_path = out / "MASTER_summary.txt"
+        h2_genes = [r.gene_id for r in records if r.tier == LedgerTier.H2_FINEMAP_COLOC]
+        sum_lines = [
+            f"=== {study_name} MASTER SUMMARY (enter_twas v{package_version}) ===",
+            f"Standing Runtime Invariant: BAR_INCREMENT = {BAR_INCREMENT} | bot_MISS != 0.0",
+            f"Config SHA256: {self.config_sha256()}",
+            f"Counts: H0={tier_counts['H0']} | H1={tier_counts['H1']} | H2={tier_counts['H2']} | H3_Flagged={tier_counts['H3_FLAGGED']}",
+            f"Genes Meeting Prespecified H2 Evidence Criteria: {', '.join(h2_genes) if h2_genes else 'None'}",
+        ]
+        summary_path.write_text("\n".join(sum_lines) + "\n", encoding="utf-8")
+
+        # Separate non-deterministic run_meta.json (timestamps live here, not in ledger.json)
+        meta_path = out / "run_meta.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                    "package_version": package_version,
+                    "config_sha256": self.config_sha256(),
+                },
+                indent=2,
+                allow_nan=False,
+            ),
+            encoding="utf-8",
+        )
+
+        # Deterministic cache_manifest.json hashing ledger outputs + external caches
+        manifest_files: Dict[str, Dict[str, Any]] = {}
+        for p in sorted([ledger_json_path, csv_path, dev_path, summary_path]):
+            manifest_files[p.name] = {"sha256": self.sha256_file(p), "bytes": p.stat().st_size}
+        for cp in cache_paths:
+            cpath = Path(cp)
+            if cpath.exists():
+                manifest_files[cpath.name] = {"sha256": self.sha256_file(cpath), "bytes": cpath.stat().st_size}
+        manifest_path = out / "cache_manifest.json"
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "study_name": study_name,
+                    "package_version": package_version,
+                    "config_sha256": self.config_sha256(),
+                    "files": manifest_files,
+                },
+                indent=2,
+                sort_keys=True,
+                allow_nan=False,
+            ),
+            encoding="utf-8",
+        )
 
         return {
-            "ledger_json": ledger_path,
-            "ledger_genes_csv": csv_path,
-            "cache_manifest_json": manifest_path,
-            "deviations_md": dev_path,
-            "master_summary_txt": summary_path,
+            "ledger_json": str(ledger_json_path),
+            "ledger_genes_csv": str(csv_path),
+            "deviations_md": str(dev_path),
+            "master_summary_txt": str(summary_path),
+            "run_meta_json": str(meta_path),
+            "cache_manifest_json": str(manifest_path),
         }

@@ -1,5 +1,5 @@
-block_id,gene_id,fit_status,tier,h2_route,twas_z,selective_fdr_pass,pip,f_stat,pp_h4,ld_epsilon_op,cone_discordance,locus_kappa_anc,n_h3_clinical,notes
-FIX_BLK1_ACTIVE,GENE_CAUSAL,FITTED,H2,JOINT_FINEMAP_H2,7.9383131701443554,True,0.9966938514518925,28.0,0.94,0.0,False,,0,Met prespecified H2 evidence criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0)
-FIX_BLK1_ACTIVE,GENE_FLIP,FITTED,H1,,2.815802091867461,True,0.11252581629966629,22.0,0.91,0.0,True,,0,PIP=0.113 < 0.8 | Blocked by Pos-Split-A cone discordance
-FIX_BLK2_NULL,GENE_SCREENED_OUT,SCREENED_OUT,H1,EXTERNAL_COLOC_ONLY_UNFITTED,BOT:NOT_EVALUATED,,BOT:NOT_EVALUATED,25.0,0.96,BOT:NOT_EVALUATED,False,,0,"Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate) | External colocalization meets PP.H4 threshold, reported separately without fine-mapping H2 promotion."
-FIX_BLK2_NULL,GENE_MISSING_F,SCREENED_OUT,H1,,BOT:NOT_EVALUATED,,BOT:NOT_EVALUATED,BOT:MISSING_INSTRUMENT,BOT:MISSING_INSTRUMENT,BOT:NOT_EVALUATED,False,,0,F-stat missing (bot != 0.0) | Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate)
+gene_id,block_id,cone_key,fit_status,tier,h2_route,twas_z,twas_p,gw_bh_pass,selective_bh_pass,pip,f_stat,pp_h4,ld_eps_g,primary_cone_discordance,glassy_ld_jamming,has_h3_evidence,sector_certificate
+GENE_CAUSAL,FIX_BLK1_ACTIVE,default,FITTED,H2,JOINT_FINEMAP_H2,7.886644928944199,3.104190052208249e-15,True,True,0.9994305424667801,28.0,0.94,0.0,False,False,False,a9ac00f6abf072a5
+GENE_FLIP,FIX_BLK1_ACTIVE,default,FITTED,H1,,2.7980178596909875,0.005141726949642596,True,True,0.148416917085195,22.0,0.91,0.0,True,False,False,30881f9d88419536
+GENE_SCREENED_OUT,FIX_BLK2_NULL,default,SCREENED_OUT,H0,EXTERNAL_COLOC_ONLY_UNFITTED,0.0,1.0,False,False,NOT_EVALUATED,25.0,0.96,0.0,False,False,False,cf5b0a03e6404adf
+GENE_MISSING_F,FIX_BLK2_NULL,default,SCREENED_OUT,H0,,0.0,1.0,False,False,NOT_EVALUATED,MISSING_INSTRUMENT,MISSING_INSTRUMENT,0.0,False,False,False,6819d8d1dd0e0eaa

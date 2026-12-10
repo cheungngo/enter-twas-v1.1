@@ -1,30 +1,47 @@
-# Reproduction Guide (`enter-twas` v0.4.0)
+# Reproducing Enter-TWAS v1.0.0 Results
 
-This document maps every verification check, table, and figure in the accompanying manuscript (*Enter-TWAS: An Auditable, Zero-Imputation Multi-Omic TWAS Framework*) to exact, deterministic commands in `enter-twas` v0.4.0.
+All tables, figures, and SHA-256 archived manifests in the `Enter-TWAS v1.0.0` manuscript can be reproduced deterministically from the repository root with Python 3.10+ (`numpy`, `scipy`, `pandas`, `sympy`, `matplotlib`).
 
-## Environment
+## 1. Unit, P0/P1 Regression & Calibration Tests
 
-- Python `>= 3.10` (`numpy`, `scipy`, `pandas`, `sympy`, `matplotlib`)
-- All commands below are run from the repository root with `PYTHONPATH=.` (or after `pip install -e .`).
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m enter_twas.cli simulate --mode null --n-rep 250
+python3 -m enter_twas.cli simulate --mode snp-only --n-rep 40
+python3 -m enter_twas.cli simulate --mode gene-causal --n-rep 40
+```
 
-## 1. Unit, Regression & Public Fixture Verification
+## 2. Public End-to-End Fixture & Deterministic Ledger Verification
 
-| Check | Command | Expected Output |
-|---|---|---|
-| 20-case unit & P0/P1 regression suite | `python -m unittest discover -s tests -v` | `Ran 20 tests ... OK` |
-| Public end-to-end fixture (allele flip, palindromic drop, missing omic layer, screened-out H2 guard) | `python fixtures/run_public_fixture.py --out results/fixture` | `ALL PUBLIC FIXTURE ASSERTIONS PASSED` + SHA256 manifest |
-| Built-in CLI demo | `python -m enter_twas.cli demo --out results/synthetic/demo` | `ledger.json`, `ledger_genes.csv`, `DEVIATIONS.md`, `MASTER_summary.txt`, `cache_manifest.json` |
+```bash
+python3 fixtures/run_public_fixture.py --out results/fixture
+python3 -m enter_twas.cli verify-ledger results/fixture
+python3 -m enter_twas.cli demo --out results/synthetic/demo_output
+python3 -m enter_twas.cli verify-ledger results/synthetic/demo_output
+```
 
-## 2. Manuscript Evidence Gates (Tables & Figures)
+## 3. Gates A, B, C, and D Benchmark Suites
 
-| Gate | Manuscript Artifacts | Command | Archived Output Directory |
-|---|---|---|---|
-| **Gate A** (Synthetic Stress Freeze, 5 seeds) | Table 1, Figure 1 | `python benchmarks/run_benchmarks.py --output-dir results/synthetic` | `results/synthetic/gateA_synthetic_freeze.json` (+ CSVs & `cache_manifest.json`) |
-| **Gate B** (6-Regime In-House Approximate Comparator Benchmarks + `SimpleSafeguardBaseline`) | Table 2, Figure 2 | `python benchmarks/run_competitor_benchmarks.py --output-dir results/competitors` | `results/competitors/gateB_competitors.json` (+ CSV & `cache_manifest.json`) |
-| **Gate C** (Real-Cohort Frozen Validation: `086S_EnterTWAS_v2`, pathway-set level) | Table 3, Figure 4 | `python cohorts/run_cohort_suite.py --output-dir results/cohorts --local-086s-summary <path-to-086S_summary.txt>` | `results/cohorts/gateC_cohort_manifest.json` & `086S_v2_frozen_metrics.json` |
-| **Gate D** (Single + Combined Stage Ablations & Formal/Numerical Theorem Checks) | Table 4, Figure 3, Supp. Note | `python benchmarks/run_ablation_and_proofs.py --output-dir results` | `results/ablation/gateD_ablation.csv` & `results/proofs/gateD_proof_verification.json` |
+```bash
+# Gate A: 5-seed synthetic stress & calibration freeze
+python3 benchmarks/run_benchmarks.py --output-dir results/synthetic
 
-## 3. Scope Notes
+# Gate B: 6-regime competitor benchmark suite ([in-house approx] + SimpleSafeguard)
+python3 benchmarks/run_competitor_benchmarks.py --output-dir results/competitors
 
-- **In-house comparator baselines (Gate B):** External methods (`cTWAS`, `TGVIS`, `mFABIO`, `TWiST/scPrediXcan`, `isoTWAS/OPERA`, `OTTERS`) are evaluated via documented in-house algorithmic approximations (`benchmarks/competitors.py`, explicitly labeled `[in-house approx]`) alongside a familiar `SimpleSafeguard (10% shrink)` baseline. They are not native R/Python binary executions of external packages.
-- **Real-cohort scope (Gate C):** Only `086S_EnterTWAS_v2` (32 QC-passing traits x 51 standardized ageing gene sets, pathway-set evidence unit) is counted as a completed frozen validation. Six additional Drive-mounted cohort templates (`102AVD`, `097AvC`, `080JvF`, `105AvA_E`, `096AvAxA`, `074DvB_F`) are explicitly tagged `PENDING_DRIVE_TEMPLATE` and excluded from completed validation counts.
+# Gate C: Real-cohort validation manifest (pass local 086S summary if Drive is unmounted)
+python3 cohorts/run_cohort_suite.py --output-dir results/cohorts \
+    --local-086s-summary /path/to/086S_EnterTWAS_v2_MASTER_summary.txt
+
+# Gate D: Leave-one-stage-out + combined ablations & 6 formal/numerical checks
+python3 benchmarks/run_ablation_and_proofs.py --output-dir results
+```
+
+## 4. Regenerating Publication Figures & Manuscript PDF
+
+```bash
+python3 make_figures_v100.py
+cd docs
+pdflatex -interaction=nonstopmode Enter_TWAS_v1.0.0_Manuscript_and_SuppNote.tex
+pdflatex -interaction=nonstopmode Enter_TWAS_v1.0.0_Manuscript_and_SuppNote.tex
+```

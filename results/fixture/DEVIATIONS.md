@@ -1,8 +1,9 @@
-# Enter-TWAS DEVIATIONS.md
-- Study: Enter-TWAS
-- Generated UTC: 2026-12-10T14:04:08.763691+00:00
-- Standing Runtime Invariant: `BAR_INCREMENT = 0` (`bot_MISS != 0.0`)
+# Enter-TWAS — Deviations & Run Log (v1.0.0)
 
-## Logged Deviations & Quarantines
-- Level-1 screen evaluated 2 LD blocks -> 1 active blocks fitted.
-- Gene GENE_FLIP: Pos-Split-A quarantined cross-cone discordance (["eQTL!=pQTL(('whole-blood', 'pQTL', 'adult', 'disease-liability'))"]).
+## Deviations
+- Gene GENE_FLIP: primary-cone sign discordance quarantined.
+- Gene GENE_FLIP: P2-Holonomy-ST flagged pleiotropy loop (curl=1.338).
+
+## Informational Run Log
+- Stage 4 evaluated 2 LD blocks; 1 survived Level-1 screen.
+- Gene GENE_CAUSAL: monotone per-layer quarantine excluded ['pQTL_blood'].

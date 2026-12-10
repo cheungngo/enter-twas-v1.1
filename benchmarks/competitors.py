@@ -2,14 +2,15 @@
 
 Each class implements the core mathematical estimator of its published method
 family in pure NumPy/SciPy for deterministic, dependency-free Gate B comparison
-against Enter-TWAS (v0.3.0):
+against Enter-TWAS (v1.0.0). All competitors are explicitly labeled
+'[in-house approx]' in benchmark outputs:
 
   1. CTWASReference          : Unshrunk external-LD SuSiE joint gene+SNP fine-mapping
                                (no operator-norm LD mismatch audit, no Tower-Cut).
   2. TGVISReference          : Infinitesimal polygenic background + SuSiE without
                                operator-norm spectral shrinkage or cone quarantine.
   3. MFABIOReference         : Linear/binary sparse gene fine-mapping without
-                               prevalence-calibrated probit attenuation or LD paving.
+                               calibrated RSS variance or LD mismatch auditing.
   4. OTTERSReference         : Summary-level P+T / Ridge / LASSO cis-weight ensemble
                                without Huber-Voronoi outlier resistance or S2O priors.
   5. IsoTWASOPERAReference   : Multi-omic / multi-isoform ACAT + IVW pooling without
@@ -20,8 +21,7 @@ against Enter-TWAS (v0.3.0):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 from scipy.stats import norm
@@ -39,7 +39,6 @@ def _naive_susie_pips(
     R_eff = R.copy()
     if infinitesimal_h2 > 0.0:
         R_eff = (1.0 - infinitesimal_h2) * R_eff + infinitesimal_h2 * np.eye(p)
-    # Gene-level z-scores under unguarded R_eff
     z_rem = z.astype(float).copy()
     alphas = []
     for _ in range(min(n_effects, m)):
@@ -51,14 +50,12 @@ def _naive_susie_pips(
                 gene_z[j] = 0.0
             else:
                 gene_z[j] = float((wj @ z_rem) / np.sqrt(abs(denom)))
-        # Approximate Bayes factor (Wakefield ABF, prior W=0.25)
         log_bf = 0.5 * (gene_z ** 2) * (0.25 / 1.25) - 0.5 * np.log(1.25)
         log_bf = np.clip(log_bf, -50.0, 50.0)
         lmax = float(np.max(log_bf))
         w_post = np.exp(log_bf - lmax)
         alpha = w_post / (np.sum(w_post) + np.exp(-lmax))
         alphas.append(alpha)
-        # Subtract expected effect
         j_star = int(np.argmax(alpha))
         wj = W[:, j_star]
         denom = max(float(wj @ R_eff @ wj), 1e-6)
@@ -72,7 +69,7 @@ def _naive_susie_pips(
 class CTWASReference:
     """cTWAS-style joint gene fine-mapping with unguarded external LD."""
 
-    name = "cTWAS (ref)"
+    name = "cTWAS [in-house approx]"
 
     def finemap_block(self, z: np.ndarray, R: np.ndarray, W: np.ndarray) -> np.ndarray:
         return _naive_susie_pips(z, R, W, n_effects=3, infinitesimal_h2=0.0)
@@ -81,25 +78,22 @@ class CTWASReference:
 class TGVISReference:
     """TGVIS-style infinitesimal background + SuSiE without spectral LD audit."""
 
-    name = "TGVIS (ref)"
+    name = "TGVIS [in-house approx]"
 
     def finemap_block(self, z: np.ndarray, R: np.ndarray, W: np.ndarray) -> np.ndarray:
         return _naive_susie_pips(z, R, W, n_effects=3, infinitesimal_h2=0.10)
 
 
 class MFABIOReference:
-    """mFABIO-style linear sparse fine-mapping (no binary prevalence probit calibration)."""
+    """mFABIO-style linear sparse fine-mapping with uncalibrated binary skew."""
 
-    name = "mFABIO (ref)"
+    name = "mFABIO [in-house approx]"
 
     def finemap_block(
         self, z: np.ndarray, R: np.ndarray, W: np.ndarray, prevalence: Optional[float] = None
     ) -> np.ndarray:
-        # Linear approximation inflates effective z under extreme case-control imbalance
-        # when liability-scale variance attenuation is ignored.
         z_eff = z.copy()
         if prevalence is not None and prevalence < 0.5:
-            # Uncorrected saddlepoint/ascertainment inflation factor
             skew = np.sqrt((1.0 - prevalence) / max(prevalence, 1e-3))
             z_eff = z_eff * (1.0 + 0.08 * np.log1p(skew))
         return _naive_susie_pips(z_eff, R, W, n_effects=3, infinitesimal_h2=0.02)
@@ -108,11 +102,10 @@ class MFABIOReference:
 class OTTERSReference:
     """OTTERS-style summary-level P+T + Ridge ensemble without S2O priors."""
 
-    name = "OTTERS (ref)"
+    name = "OTTERS [in-house approx]"
 
     def fit_summary(self, z_eqtl: np.ndarray, R_ld: np.ndarray, n_eqtl: int = 500) -> np.ndarray:
         p = len(z_eqtl)
-        # P+T (top 30% SNPs) + Ridge average, ignoring S2O prior & missingness
         beta_marg = np.nan_to_num(z_eqtl, nan=0.0) / np.sqrt(float(n_eqtl))
         R_clean = np.nan_to_num(R_ld, nan=0.0)
         w_ridge = np.linalg.solve(R_clean + 0.5 * np.eye(p), beta_marg)
@@ -124,10 +117,9 @@ class OTTERSReference:
 class IsoTWASOPERAReference:
     """isoTWAS/OPERA-style multi-omic pooling without polarity cones or bot_MISS."""
 
-    name = "isoTWAS/OPERA (ref)"
+    name = "isoTWAS/OPERA [in-house approx]"
 
     def pool_layers(self, betas: List[Optional[float]], ses: List[Optional[float]]) -> Tuple[float, float, bool]:
-        # Coerces missing layers to 0.0 (no bot_MISS) and pools opposing signs without quarantine
         b_arr = np.array([0.0 if (b is None or not np.isfinite(b)) else float(b) for b in betas])
         s_arr = np.array([1.0 if (s is None or not np.isfinite(s) or s <= 0) else float(s) for s in ses])
         w = 1.0 / (s_arr ** 2)
@@ -135,13 +127,13 @@ class IsoTWASOPERAReference:
         pooled_se = float(1.0 / np.sqrt(np.sum(w)))
         z = pooled_b / max(pooled_se, 1e-12)
         pval = float(2.0 * norm.sf(abs(z)))
-        return pooled_b, pval, False  # never quarantines cross-cone flips
+        return pooled_b, pval, False
 
 
 class TWiSTscPrediXcanReference:
     """TWiST/scPrediXcan-style unclipped Ridge cis-weight trainer."""
 
-    name = "TWiST/scPrediXcan (ref)"
+    name = "TWiST/scPrediXcan [in-house approx]"
 
     def fit_individual(self, X: np.ndarray, y: np.ndarray, l2: float = 0.1) -> np.ndarray:
         p = X.shape[1]

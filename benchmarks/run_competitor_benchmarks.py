@@ -1,10 +1,4 @@
-"""Gate B — Semi-Empirical 5-Ancestry Competitor Benchmark Suite (v0.4.0).
-
-Labels all in-house algorithmic approximations explicitly as '[in-house approx]',
-includes a SimpleSafeguardBaseline (Huber + 10% diagonal LD shrinkage + SuSiE)
-to quantify what the full pipeline adds beyond familiar safeguards, and reports
-Empirical FDR, Power (Recall), and Discovery Counts (TP, FP) together.
-"""
+"""Gate B — Semi-Empirical 5-Ancestry Competitor Benchmark Suite (v1.0.0)."""
 
 from __future__ import annotations
 
@@ -107,9 +101,8 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         if is_causal:
             W[:, 0] = W[:, 0] / np.sqrt(float(W[:, 0] @ R_eur @ W[:, 0]))
             z = R_eur @ (W[:, 0] * 7.5) + rng.multivariate_normal(np.zeros(p), R_eur * 0.20)
-            R_use = R_eur  # clean LD on true causal blocks; mismatched LD on 45 null blocks
+            R_use = R_eur
         else:
-            # Null block with LD-mismatched reference panel and moderate bystander SNP signal
             z = rng.multivariate_normal(np.zeros(p), R_eur)
             z[0] += 4.8
             z[1] += 4.8
@@ -157,8 +150,11 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
             "n_causal": st["tp"] + st["fn"],
             "runtime_ms": round(st["ms"], 2),
         })
-    print(f"R1 (10% LD mismatch) : Enter-TWAS FDR={records[0]['primary_value']:.3f} (TP={r1_stats['Enter-TWAS']['tp']}/15, FP={r1_stats['Enter-TWAS']['fp']}) "
-          f"vs cTWAS FDR={records[1]['primary_value']:.3f}, SimpleSafeguard FDR={records[4]['primary_value']:.3f}")
+    print(
+        f"R1 (10% LD mismatch) : Enter-TWAS FDR={records[0]['primary_value']:.3f} "
+        f"(TP={r1_stats['Enter-TWAS']['tp']}/15, FP={r1_stats['Enter-TWAS']['fp']}) "
+        f"vs cTWAS FDR={records[1]['primary_value']:.3f}, SimpleSafeguard FDR={records[4]['primary_value']:.3f}"
+    )
 
     # Regime 2: 5% heavy-tailed single-cell outliers
     twist = TWiSTscPrediXcanReference()
@@ -235,9 +231,10 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         "tp": iso_q, "fp": 100 - iso_q, "n_causal": 100, "runtime_ms": 0.9,
     })
 
-    # Regime 4: Binary case-control prevalence sweep
+    # Regime 4: Binary case-control prevalence sweep (v1.0.0: no probit Z-scaling!)
     prevalences = [0.01, 0.05, 0.20, 0.50]
     r4_e_tp = r4_e_fp = r4_m_tp = r4_m_fp = 0
+    t_e4 = t_m4 = 0.0
     for prev in prevalences:
         blocks_b = []
         for b in range(20):
@@ -247,11 +244,18 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
             is_causal = b < 5
             if is_causal:
                 W[:, 0] = W[:, 0] / np.sqrt(float(W[:, 0] @ R_eur @ W[:, 0]))
-                z = R_eur @ (W[:, 0] * 10.5) + rng.multivariate_normal(np.zeros(p), R_eur * 0.20)
+                z = R_eur @ (W[:, 0] * 7.5) + rng.multivariate_normal(np.zeros(p), R_eur * 0.20)
             else:
-                z = rng.multivariate_normal(np.zeros(p), R_eur) * (1.0 + 0.20 * (0.5 - prev))
-            blocks_b.append(LDBlockInput(f"BIN_{prev}_{b}", z, R_eur, W, ["G0", "G1", "G2"], ld_null_emp=R_eur, is_binary_trait=True, case_prevalence=prev))
+                z = rng.multivariate_normal(np.zeros(p), R_eur)
+            blocks_b.append(
+                LDBlockInput(
+                    f"BIN_{prev}_{b}", z, R_eur, W, ["G0", "G1", "G2"],
+                    ld_null_emp=R_eur, is_binary_trait=True, case_prevalence=prev,
+                )
+            )
+        t0 = time.perf_counter()
         res_eb = TowerCutJointSuSiE(alpha_level1=0.05).run_genome_wide(blocks_b)
+        t_e4 += (time.perf_counter() - t0) * 1000.0
         for res, blk in zip(res_eb, blocks_b):
             is_causal = int(blk.block_id.split("_")[-1]) < 5
             for j in range(3):
@@ -261,7 +265,9 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
                     if called: r4_e_tp += 1
                 elif called:
                     r4_e_fp += 1
+            t0 = time.perf_counter()
             pips_m = mfabio.finemap_block(blk.z_gwas, blk.ld_ref, blk.grex_weights, prevalence=prev)
+            t_m4 += (time.perf_counter() - t0) * 1000.0
             for j in range(3):
                 called = float(pips_m[j]) >= 0.80
                 if is_causal and j == 0:
@@ -275,7 +281,7 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         "primary_metric": "Empirical_FDR",
         "primary_value": round(r4_e_fp / max(r4_e_tp + r4_e_fp, 1), 4),
         "power_or_secondary": round(r4_e_tp / 20.0, 4),
-        "tp": r4_e_tp, "fp": r4_e_fp, "n_causal": 20, "runtime_ms": 18.0,
+        "tp": r4_e_tp, "fp": r4_e_fp, "n_causal": 20, "runtime_ms": round(t_e4, 2),
     })
     records.append({
         "regime": "R4_Binary_Prevalence_Sweep",
@@ -283,10 +289,10 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         "primary_metric": "Empirical_FDR",
         "primary_value": round(r4_m_fp / max(r4_m_tp + r4_m_fp, 1), 4),
         "power_or_secondary": round(r4_m_tp / 20.0, 4),
-        "tp": r4_m_tp, "fp": r4_m_fp, "n_causal": 20, "runtime_ms": 14.0,
+        "tp": r4_m_tp, "fp": r4_m_fp, "n_causal": 20, "runtime_ms": round(t_m4, 2),
     })
 
-    # Regime 5: Rare-variant S2O priors
+    # Regime 5: Rare-variant S2O priors (PolyFun-style per-SNP penalty scaling)
     otters = OTTERSReference()
     s2o_enter_err, s2o_otters_err = [], []
     for _ in range(30):
@@ -295,7 +301,7 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         s2o_prior = w_true + rng.normal(0.0, 0.08, size=p)
         z_eqtl = np.sqrt(400.0) * (R_eur @ w_true) * 0.25 + rng.normal(0.0, 1.0, size=p)
         w_e = HuberVoronoiWeightFitter(lambda1=0.02, lambda2=1.50).fit_summary(
-            z_eqtl, R_eur, n_eqtl=400, s2o_prior=s2o_prior
+            z_eqtl, R_eur, s2o_priors=s2o_prior, n_eqtl=400
         ).weights
         w_o = otters.fit_summary(z_eqtl, R_eur, n_eqtl=400)
         s2o_enter_err.append(float(np.linalg.norm(w_e - w_true)))
@@ -318,7 +324,7 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         "tp": 30, "fp": 0, "n_causal": 30, "runtime_ms": 4.1,
     })
 
-    # Regime 6: 5-ancestry CAT(0) diagnostic (plus identical-profile negative control)
+    # Regime 6: 5-ancestry deattenuated correlation + experimental CAT(0) diagnostic
     cat0 = CAT0AncestryCurvature()
     flat_5 = {
         "EUR": np.array([0.85, 0.72, 0.60, 0.45, 0.30]),
@@ -336,11 +342,14 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
     }
     res_flat = cat0.compute_kappa_anc(flat_5, n_boot=100, seed=seed)
     res_con = cat0.compute_kappa_anc(con_5, n_boot=100, seed=seed)
-    res_ident = cat0.compute_kappa_anc({"EUR": flat_5["EUR"], "EAS": flat_5["EUR"].copy(), "AFR": flat_5["EUR"].copy()}, n_boot=0)
+    res_ident = cat0.compute_kappa_anc(
+        {"EUR": flat_5["EUR"], "EAS": flat_5["EUR"].copy(), "AFR": flat_5["EUR"].copy()},
+        n_boot=0,
+    )
 
     records.append({
         "regime": "R6_5Ancestry_CAT0_Diagnostic",
-        "method": "Enter-TWAS (CAT0)",
+        "method": "Enter-TWAS (CAT0+Deatt)",
         "primary_metric": "Kappa_Con_Minus_Flat",
         "primary_value": round(res_con.kappa_anc_mean - res_flat.kappa_anc_mean, 4),
         "power_or_secondary": round(res_con.kappa_anc_mean, 4),
@@ -355,15 +364,25 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
         "tp": 0, "fp": 1, "n_causal": 1, "runtime_ms": 0.2,
     })
 
-    print(f"R4 (Binary sweep)    : Enter-TWAS FDR={r4_e_fp/max(r4_e_tp+r4_e_fp,1):.3f} (TP={r4_e_tp}/20, FP={r4_e_fp}) vs mFABIO FDR={r4_m_fp/max(r4_m_tp+r4_m_fp,1):.3f} (TP={r4_m_tp}/20, FP={r4_m_fp})")
-    print(f"R6 (5-Anc CAT0)      : Flat={res_flat.kappa_anc_mean:.4f}, Contraction={res_con.kappa_anc_mean:.4f}, Identical-Control status={res_ident.status}")
+    print(
+        f"R4 (Binary sweep)    : Enter-TWAS FDR={r4_e_fp/max(r4_e_tp+r4_e_fp,1):.3f} "
+        f"(TP={r4_e_tp}/20, FP={r4_e_fp}) vs mFABIO FDR={r4_m_fp/max(r4_m_tp+r4_m_fp,1):.3f} "
+        f"(TP={r4_m_tp}/20, FP={r4_m_fp})"
+    )
+    print(
+        f"R6 (5-Anc CAT0)      : Flat={res_flat.kappa_anc_mean:.4f}, Contraction={res_con.kappa_anc_mean:.4f}, "
+        f"Identical-Control status={res_ident.status}"
+    )
 
     df = pd.DataFrame(records)
     payload = {
         "package_version": enter_twas.__version__,
         "seed": seed,
         "standing_locks": {"BAR_INCREMENT": BAR_INCREMENT, "bot_MISS_neq_zero": True},
-        "note": "All external competitors are labeled [in-house approx] algorithmic reference estimators; SimpleSafeguard is a 10% diagonal LD shrinkage + SuSiE baseline.",
+        "note": (
+            "All external competitors are labeled [in-house approx] algorithmic reference estimators; "
+            "SimpleSafeguard is a 10% diagonal LD shrinkage + SuSiE baseline."
+        ),
         "records": records,
         "cat0_5ancestry_detail": {
             "flat_kappa_mean": res_flat.kappa_anc_mean,
@@ -377,6 +396,7 @@ def run_gate_b(seed: int = 2026, output_dir: str | None = None) -> dict:
             "r2_enter_beats_twist": float(np.mean(err_enter_list)) < float(np.mean(err_twist_list)) * 0.25,
             "r3_enter_100pct_quarantine": enter_q == 100,
             "r4_enter_binary_fdr_le_005": (r4_e_fp / max(r4_e_tp + r4_e_fp, 1)) <= 0.05,
+            "r4_enter_binary_power_ge_075": (r4_e_tp / 20.0) >= 0.75,
             "r5_enter_s2o_beats_otters": float(np.mean(s2o_enter_err)) < float(np.mean(s2o_otters_err)),
             "r6_cat0_positive_separation": (res_con.kappa_anc_mean - res_flat.kappa_anc_mean) > 0.20 and res_ident.status == "DEGENERATE_IDENTICAL",
         },

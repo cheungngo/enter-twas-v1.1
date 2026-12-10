@@ -1,15 +1,15 @@
 {
-  "package_version": "0.4.0",
+  "package_version": "1.0.0",
   "seed": 2026,
   "ablation": [
     {
       "configuration": "Full_Enter_TWAS",
       "ablated_stage": "None",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
@@ -18,78 +18,78 @@
       "weight_l2_err": 2.0243,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage2_FramePerturb",
       "ablated_stage": "Stage 2",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.3925,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage3_CascadePosSplit",
       "ablated_stage": "Stage 3",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 0.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage4_TowerCut",
       "ablated_stage": "Stage 4",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 74.01,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 189.71,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage5_CAT0",
       "ablated_stage": "Stage 5",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 33.41,
+      "finemap_ms": 64.86,
       "cat0_kappa_sep": 0.0,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage6_DualLedger",
       "ablated_stage": "Stage 6",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 1
     },
     {
       "configuration": "-Stage2+Stage4_Combined",
       "ablated_stage": "Stages 2 & 4 (LD + Screen)",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.3925,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 74.01,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 189.71,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage3+Stage6_Combined",
       "ablated_stage": "Stages 3 & 6 (Cone + Ledger)",
-      "weight_l2_err": 0.1393,
+      "weight_l2_err": 0.4589,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 0.0,
-      "finemap_ms": 33.41,
-      "cat0_kappa_sep": 0.3795,
+      "finemap_ms": 64.86,
+      "cat0_kappa_sep": 0.6667,
       "silent_nan_or_h2_leak": 1
     }
   ]

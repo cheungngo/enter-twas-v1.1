@@ -1,5 +1,5 @@
 {
-  "package_version": "0.4.0",
+  "package_version": "1.0.0",
   "seed": 2026,
   "standing_locks": {
     "BAR_INCREMENT": 0,
@@ -12,11 +12,11 @@
       "method": "Enter-TWAS",
       "primary_metric": "Empirical_FDR",
       "primary_value": 0.0,
-      "power_or_secondary": 0.8,
-      "tp": 12,
+      "power_or_secondary": 1.0,
+      "tp": 15,
       "fp": 0,
       "n_causal": 15,
-      "runtime_ms": 88.07
+      "runtime_ms": 501.38
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
@@ -27,7 +27,7 @@
       "tp": 15,
       "fp": 5,
       "n_causal": 15,
-      "runtime_ms": 6.56
+      "runtime_ms": 6.95
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
@@ -38,7 +38,7 @@
       "tp": 15,
       "fp": 5,
       "n_causal": 15,
-      "runtime_ms": 6.81
+      "runtime_ms": 7.0
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
@@ -49,7 +49,7 @@
       "tp": 15,
       "fp": 5,
       "n_causal": 15,
-      "runtime_ms": 6.75
+      "runtime_ms": 7.17
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
@@ -60,18 +60,18 @@
       "tp": 15,
       "fp": 5,
       "n_causal": 15,
-      "runtime_ms": 6.89
+      "runtime_ms": 6.97
     },
     {
       "regime": "R2_SC_Outliers_5pct",
       "method": "Enter-TWAS",
       "primary_metric": "Weight_L2_Error",
-      "primary_value": 0.1348,
-      "power_or_secondary": 15.94,
+      "primary_value": 0.1577,
+      "power_or_secondary": 13.62,
       "tp": 25,
       "fp": 0,
       "n_causal": 25,
-      "runtime_ms": 23.25
+      "runtime_ms": 95.16
     },
     {
       "regime": "R2_SC_Outliers_5pct",
@@ -82,7 +82,7 @@
       "tp": 25,
       "fp": 0,
       "n_causal": 25,
-      "runtime_ms": 0.57
+      "runtime_ms": 1.15
     },
     {
       "regime": "R3_CrossLayer_SignFlips",
@@ -111,11 +111,11 @@
       "method": "Enter-TWAS",
       "primary_metric": "Empirical_FDR",
       "primary_value": 0.0,
-      "power_or_secondary": 0.45,
-      "tp": 9,
+      "power_or_secondary": 1.0,
+      "tp": 20,
       "fp": 0,
       "n_causal": 20,
-      "runtime_ms": 18.0
+      "runtime_ms": 90.27
     },
     {
       "regime": "R4_Binary_Prevalence_Sweep",
@@ -126,14 +126,14 @@
       "tp": 20,
       "fp": 0,
       "n_causal": 20,
-      "runtime_ms": 14.0
+      "runtime_ms": 9.32
     },
     {
       "regime": "R5_RareVariant_S2O_Priors",
       "method": "Enter-TWAS",
       "primary_metric": "Rare_Weight_L2_Error",
-      "primary_value": 0.7671,
-      "power_or_secondary": 1.19,
+      "primary_value": 0.9049,
+      "power_or_secondary": 1.01,
       "tp": 30,
       "fp": 0,
       "n_causal": 30,
@@ -152,10 +152,10 @@
     },
     {
       "regime": "R6_5Ancestry_CAT0_Diagnostic",
-      "method": "Enter-TWAS (CAT0)",
+      "method": "Enter-TWAS (CAT0+Deatt)",
       "primary_metric": "Kappa_Con_Minus_Flat",
-      "primary_value": 0.3735,
-      "power_or_secondary": 0.3735,
+      "primary_value": 0.6667,
+      "power_or_secondary": 0.6667,
       "tp": 1,
       "fp": 0,
       "n_causal": 1,
@@ -174,15 +174,15 @@
     }
   ],
   "cat0_5ancestry_detail": {
-    "flat_kappa_mean": 0.0,
+    "flat_kappa_mean": 2.0088291052721236e-15,
     "flat_kappa_ci95": [
-      0.0,
-      0.0
+      5.201101274436945e-16,
+      7.007593067936675e-15
     ],
-    "contraction_kappa_mean": 0.37350111319507046,
+    "contraction_kappa_mean": 0.6666666666666669,
     "contraction_kappa_ci95": [
-      0.11241576281503049,
-      0.3837256030869529
+      0.27131907270726524,
+      0.6666666666666669
     ],
     "identical_negative_control_status": "DEGENERATE_IDENTICAL"
   },
@@ -191,6 +191,7 @@
     "r2_enter_beats_twist": true,
     "r3_enter_100pct_quarantine": true,
     "r4_enter_binary_fdr_le_005": true,
+    "r4_enter_binary_power_ge_075": true,
     "r5_enter_s2o_beats_otters": true,
     "r6_cat0_positive_separation": true
   }

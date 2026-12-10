@@ -1,16 +1,5 @@
-========================================================================================
-ENTER-TWAS MASTER SUMMARY (Enter-TWAS-Demo)
-Generated UTC : 2026-12-10T06:21:05.246216+00:00
-Standing Lock : BAR_INCREMENT = 0 | bot_MISS != 0.0
-========================================================================================
-Total Genes Audited : 10
-  Tier H1 (Assoc)   : 9
-  Tier H2 (Causal)  : 1
-  Tier H3 (Clin)    : 0 (orthogonal; attached on 1 genes)
-
-Top H2 Causal / Colocalized Genes:
-  - SLC38A3: PIP=0.9251726383326441, F=36.5, PP.H4=0.94, Z=5.89985109885007, eps_op=0.0047, kappa_anc=0.3873772823778454
-
-Deviations:
-  - Tower-Cut screened 5 LD blocks -> 2 active blocks survived Level-1 gate.
-  - Gene BYSTANDER_A: Pos-Split-A quarantined cross-cone discordance (["eQTL!=eQTL(('peripheral-blood', 'eQTL', 'adult', 'disease-liability'))"]).
+=== Enter-TWAS-v1.0.0-Demo MASTER SUMMARY (enter_twas v1.0.0) ===
+Standing Runtime Invariant: BAR_INCREMENT = 0 | bot_MISS != 0.0
+Config SHA256: d517d1c5a8f1932c8505684fca5513a25d895eed7b398bf73bf48777d439c9ea
+Counts: H0=3 | H1=0 | H2=1 | H3_Flagged=1
+Genes Meeting Prespecified H2 Evidence Criteria: G_CAUSAL

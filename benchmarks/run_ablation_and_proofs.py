@@ -1,10 +1,4 @@
-"""Gate D — Leave-One-Stage-Out + Combined Ablations & Formal Verification Audit (v0.4.0).
-
-Separates analytical proofs, symbolic (SymPy) identities, numerical stress checks,
-and Monte Carlo simulations. Includes combined interaction ablations (-Stage2+Stage4
-and -Stage3+Stage6) and explicitly verifies the x=y origin-crossing CAT(0) equality
-counterexample so Theorem A.4 makes no overstated universal strictness claim.
-"""
+"""Gate D — Leave-One-Stage-Out + Combined Ablations & Formal Verification Audit (v1.0.0)."""
 
 from __future__ import annotations
 
@@ -37,6 +31,8 @@ from enter_twas import (
     TowerCutJointSuSiE,
     TypedEffect,
 )
+from enter_twas.cat0 import cat0_geodesic_interpolate, cat0_orthant_distance
+from enter_twas.ld_audit import twas_ld_sensitivity
 
 
 def _sha256_file(path: Path) -> str:
@@ -81,7 +77,7 @@ def run_ablation_suite(seed: int = 2026) -> List[Dict[str, object]]:
     err_hv = float(np.linalg.norm(w_hv - w_true))
     err_ols = float(np.linalg.norm(np.linalg.lstsq(X, y, rcond=None)[0] - w_true))
 
-    fp_enter = sum(1 for z6 in z6_trials if monitor.correlated_stouffer(z6, S6, delta_sigma_op=0.01).pvalue < 0.05) / len(z6_trials)
+    fp_enter = sum(1 for z6 in z6_trials if monitor.correlated_stouffer(z6, S6)["p_meta"] < 0.05) / len(z6_trials)
     fp_naive = sum(1 for z6 in z6_trials if 2.0 * norm.sf(abs(float(np.sum(z6) / np.sqrt(6.0)))) < 0.05) / len(z6_trials)
 
     cone_res = BackwardIntertwinerCascade.audit_and_pool_effects([
@@ -106,7 +102,7 @@ def run_ablation_suite(seed: int = 2026) -> List[Dict[str, object]]:
 
     try:
         _ = SentinelArray([1.0, np.nan, 2.0]).to_numpy_strict()
-        nan_leak_full = 0
+        nan_leak_full = 1
     except TypeError:
         nan_leak_full = 0
 
@@ -207,7 +203,7 @@ def run_ablation_suite(seed: int = 2026) -> List[Dict[str, object]]:
 def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
     rng = np.random.default_rng(seed)
 
-    # Proof 1: Operator-Norm LD Inverse Perturbation Bound (Neumann series)
+    # Proof 1: Operator-Norm LD Inverse Perturbation Bound (Neumann series) + Gene-specific eps_g
     eps = sp.Symbol("eps", positive=True)
     k = sp.Symbol("k", integer=True, positive=True)
     neumann_simplified = sp.simplify(sp.summation(eps ** k, (k, 1, sp.oo)).args[0][0])
@@ -216,6 +212,7 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
     n_trials = 500
     p1_violations = 0
     max_ratio = 0.0
+    eps_g_violations = 0
     for _ in range(n_trials):
         A = rng.normal(0.0, 1.0, size=(8, 8))
         R = A.T @ A / 8.0 + 0.5 * np.eye(8)
@@ -230,6 +227,10 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
         max_ratio = max(max_ratio, lhs / max(rhs, 1e-12))
         if lhs > rhs + 1e-10:
             p1_violations += 1
+        w = rng.normal(0.0, 1.0, size=8)
+        eg = float(twas_ld_sensitivity(w, R, R_hat)["eps_g"])
+        if eg > eps_op + 1e-9:
+            eps_g_violations += 1
 
     # Proof 2: Analytical Paving Condition-Number Monotonicity
     rho, lmin_s, lmax_s = sp.symbols("rho lmin lmax", positive=True)
@@ -247,7 +248,7 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
             if kr > k0 + 1e-12:
                 p2_violations += 1
 
-    # Check 3: Benjamini-Bogomolov Selective Average-Block FDP (valid p-values; distinct from SuSiE PIP thresholding)
+    # Check 3: Benjamini-Bogomolov Selective Average-Block FDP (valid p-values; distinct from SuSiE PIPs)
     alpha2, A1, L = sp.symbols("alpha2 A1 L", positive=True)
     bb_bound = sp.simplify((L * (alpha2 * A1 / L)) / A1)
     assert sp.simplify(bb_bound - alpha2) == 0
@@ -261,7 +262,6 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
             continue
         a2_star = 0.05 * (len(surv) / 60.0)
         p_lvl2 = rng.uniform(0.0, 1.0, size=len(surv))
-        # Average within-block false discovery proportion across selected blocks
         fdp_list.append(float(np.mean(p_lvl2 < a2_star)))
     emp_avg_fdp = float(np.mean(fdp_list))
 
@@ -273,14 +273,12 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
     cn_euc_diff = sp.simplify(lhs_euc - rhs_euc)
     assert cn_euc_diff == 0
 
-    cat0 = CAT0AncestryCurvature()
-    # Explicit x=y origin-crossing counterexample (CN equality, residual == 0)
     y_ce = np.array([1.0, 1.0, 0.5])
     z_ce = np.array([-1.0, -1.0, -0.5])
-    m_ce = cat0.cat0_geodesic_midpoint(y_ce, z_ce)
+    m_ce = cat0_geodesic_interpolate(y_ce, z_ce, 0.5)
     ce_res = (
-        cat0.cat0_cone_distance(y_ce, m_ce) ** 2
-        - (0.5 * 0.0 + 0.5 * cat0.cat0_cone_distance(y_ce, z_ce) ** 2 - 0.25 * cat0.cat0_cone_distance(y_ce, z_ce) ** 2)
+        cat0_orthant_distance(y_ce, m_ce) ** 2
+        - (0.5 * 0.0 + 0.5 * cat0_orthant_distance(y_ce, z_ce) ** 2 - 0.25 * cat0_orthant_distance(y_ce, z_ce) ** 2)
     )
     assert abs(ce_res) < 1e-10
 
@@ -289,23 +287,58 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
         x = rng.normal(0.0, 1.0, size=4)
         y_v = rng.normal(0.0, 1.0, size=4)
         z_v = rng.normal(0.0, 1.0, size=4)
-        m_v = cat0.cat0_geodesic_midpoint(y_v, z_v)
+        m_v = cat0_geodesic_interpolate(y_v, z_v, 0.5)
         slack = (
-            0.5 * cat0.cat0_cone_distance(x, y_v) ** 2
-            + 0.5 * cat0.cat0_cone_distance(x, z_v) ** 2
-            - 0.25 * cat0.cat0_cone_distance(y_v, z_v) ** 2
-        ) - cat0.cat0_cone_distance(x, m_v) ** 2
+            0.5 * cat0_orthant_distance(x, y_v) ** 2
+            + 0.5 * cat0_orthant_distance(x, z_v) ** 2
+            - 0.25 * cat0_orthant_distance(y_v, z_v) ** 2
+        ) - cat0_orthant_distance(x, m_v) ** 2
         if slack < -1e-9:
             p4_violations += 1
 
+    # Check 5 (v1.0.0): TAP Spin-Glass Jamming & KL-Chernoff Monotonicity
+    R_col = np.full((6, 6), 0.995) + 0.005 * np.eye(6)
+    W_col = np.zeros((6, 2))
+    W_col[:3, 0] = 0.5
+    W_col[3:, 1] = 0.5
+    z_col = R_col @ (W_col[:, 0] * 6.0)
+    res_col = TowerCutJointSuSiE(alpha_level1=1.0).run_genome_wide([
+        LDBlockInput("TAP_COL", z_col, R_col, W_col, ["G0", "G1"], ld_null_emp=R_col)
+    ])[0]
+    tap_detected = bool(res_col.glassy_ld_jamming)
+
+    # Check 6 (v1.0.0): Triangle Holonomy Curl & Monotone Per-Layer Quarantine
+    c_ctx = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability")
+    c_bld = BiologicalCone("peripheral-blood", "pQTL", "adult", "disease-liability")
+    cas_loop = BackwardIntertwinerCascade().pull_backward(
+        "LOOP_G",
+        {
+            "eQTL": TypedEffect("LOOP_G", 0.50, 0.08, 1e-6, c_ctx),
+            "pQTL": TypedEffect("LOOP_G", -0.45, 0.08, 1e-6, BiologicalCone("CNS-cortex", "pQTL", "adult", "disease-liability")),
+        },
+        trait_z=4.5,
+        primary_cone=c_ctx,
+    )
+    cas_mono = BackwardIntertwinerCascade().pull_backward(
+        "MONO_G",
+        {
+            "eQTL_ctx": TypedEffect("MONO_G", 0.50, 0.08, 1e-8, c_ctx),
+            "pQTL_bld": TypedEffect("MONO_G", -0.45, 0.08, 1e-6, c_bld),
+        },
+        trait_z=4.5,
+        primary_cone=c_ctx,
+    )
+    holonomy_ok = bool(cas_loop.pleiotropy_loop_flag and not cas_mono.primary_cone_discordance and "pQTL_bld" in cas_mono.quarantined_layers)
+
     return {
-        "thm1_operator_norm_ld_bound": {
-            "verification_type": "Analytical proof + SymPy identity + 500-matrix numerical check",
+        "thm1_operator_norm_ld_and_eps_g": {
+            "verification_type": "Analytical proof + SymPy identity + 500-matrix Neumann & gene-specific eps_g check",
             "symbolic_neumann_sum": str(neumann_simplified),
             "numerical_trials": n_trials,
             "violations": p1_violations,
+            "eps_g_bound_violations": eps_g_violations,
             "max_lhs_over_rhs_ratio": round(max_ratio, 4),
-            "verified": p1_violations == 0,
+            "verified": p1_violations == 0 and eps_g_violations == 0,
         },
         "thm2_paving_condition_monotonicity": {
             "verification_type": "Analytical proof + SymPy derivative + 2000-realization numerical check",
@@ -315,7 +348,7 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
             "verified": p2_violations == 0,
         },
         "prop3_bb_selective_avg_fdp_valid_pvals": {
-            "verification_type": "Symbolic BB scaling + 2000-trial MC (applies to valid p-values, not SuSiE PIPs)",
+            "verification_type": "Symbolic BB scaling + 2000-trial MC (valid p-values; distinct from SuSiE PIPs)",
             "symbolic_bb_bound": str(bb_bound),
             "mc_trials": 2000,
             "target_alpha2": 0.05,
@@ -323,12 +356,26 @@ def run_symbolic_and_numerical_proofs(seed: int = 2026) -> Dict[str, object]:
             "verified": emp_avg_fdp <= 0.05,
         },
         "thm4_cat0_orthant_cone_cn_inequality": {
-            "verification_type": "Analytical CN inequality (non-strict <=) + x=y equality counterexample + 500-triple numerical check",
+            "verification_type": "Analytical CN inequality (non-strict <=) + x=y equality counterexample + 500-triple check",
             "symbolic_flat_residual": str(cn_euc_diff),
             "x_equals_y_origin_crossing_residual": round(float(ce_res), 12),
             "numerical_trials": n_trials,
             "violations": p4_violations,
             "verified": p4_violations == 0 and abs(ce_res) < 1e-10,
+        },
+        "prop5_tap_spin_glass_jamming_and_kl_tail": {
+            "verification_type": "Numerical collinearity stress check (Oai227-A/234/222 TAP spectral radius)",
+            "tap_max_eig": round(float(res_col.tap_max_eig), 4),
+            "glassy_ld_jamming_flagged": tap_detected,
+            "kl_chernoff_tail": round(float(res_col.kl_chernoff_tail), 6),
+            "verified": tap_detected,
+        },
+        "prop6_holonomy_curl_and_monotone_quarantine": {
+            "verification_type": "Numerical regulatory-loop curl (P2-Holonomy-ST) + monotone per-layer isolation check",
+            "loop_holonomy_curl": round(float(cas_loop.holonomy_curl), 4),
+            "loop_flagged": bool(cas_loop.pleiotropy_loop_flag),
+            "primary_cone_preserved_on_blood_flip": bool(not cas_mono.primary_cone_discordance),
+            "verified": holonomy_ok,
         },
     }
 
@@ -341,7 +388,7 @@ def main(seed: int = 2026, output_dir: str = "results") -> None:
     print(df_ab.to_string(index=False))
     print("\nFormal & Numerical Checks:")
     for k, v in proofs.items():
-        print(f"  {k:40s} | verified={v['verified']} | {v['verification_type']}")
+        print(f"  {k:44s} | verified={v['verified']} | {v['verification_type']}")
 
     out = Path(output_dir)
     ab_dir = out / "ablation"

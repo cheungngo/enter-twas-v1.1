@@ -1,16 +1,5 @@
-========================================================================================
-ENTER-TWAS MASTER SUMMARY (Enter-TWAS)
-Generated UTC     : 2026-12-10T14:04:08.763691+00:00
-Runtime Invariant : BAR_INCREMENT = 0 | bot_MISS != 0.0
-========================================================================================
-Total Genes Audited : 4
-  Tier H1 (Assoc)   : 3
-  Tier H2 (Met Crit): 1
-  Tier H3 (Clin)    : 0 (orthogonal; attached on 0 genes)
-
-Genes Meeting Prespecified H2 Evidence Criteria:
-  - [FIX_BLK1_ACTIVE] GENE_CAUSAL: PIP=0.9966938514518925, F=28.0, PP.H4=0.94, Z=7.9383131701443554, eps_op=0.0000, route=JOINT_FINEMAP_H2
-
-Deviations:
-  - Level-1 screen evaluated 2 LD blocks -> 1 active blocks fitted.
-  - Gene GENE_FLIP: Pos-Split-A quarantined cross-cone discordance (["eQTL!=pQTL(('whole-blood', 'pQTL', 'adult', 'disease-liability'))"]).
+=== Enter-TWAS MASTER SUMMARY (enter_twas v1.0.0) ===
+Standing Runtime Invariant: BAR_INCREMENT = 0 | bot_MISS != 0.0
+Config SHA256: d517d1c5a8f1932c8505684fca5513a25d895eed7b398bf73bf48777d439c9ea
+Counts: H0=2 | H1=1 | H2=1 | H3_Flagged=0
+Genes Meeting Prespecified H2 Evidence Criteria: GENE_CAUSAL

@@ -64,7 +64,7 @@
     "kegg_ltp_all_scz2026_eas_z": 4.7366,
     "kegg_ltp_all_scz_trs_z": 4.4658,
     "cat0_diagnostic_signed_z_profiles": {
-      "note": "Geometric contraction diagnostic on signed Z profiles across ancestry/trait orthants; not a causal proof.",
+      "note": "Experimental geometric contraction diagnostic on signed Z profiles across ancestry/trait orthants; not a causal proof.",
       "SCZ2026_EUR_vs_EAS": {
         "kappa_anc": 0.4124,
         "ci95": [

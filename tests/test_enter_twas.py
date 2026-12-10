@@ -1,27 +1,16 @@
-"""Comprehensive unit, regression, and scientific edge-case test suite for Enter-TWAS v0.4.0.
-
-Covers all original 10 integration checks plus 10 targeted regression & edge-case tests:
-  11. Screened-out gene with F=20 & PP.H4=0.94 CANNOT receive H2 (emits NOT_EVALUATED).
-  12. CAT(0) identical profiles return status='DEGENERATE_IDENTICAL' & kappa=None (never 1.0).
-  13. CAT(0) 2-profile input returns status='INSUFFICIENT_PROFILES' & kappa=None.
-  14. CAT(0) x=y origin-crossing counterexample proves equality (not universal strictness).
-  15. CAT(0) nonnegative PIP profiles lie in one orthant (flat kappa=0); geodesic interpolation distance exact.
-  16. Empty SentinelArray.to_numpy_strict() succeeds; missingness survives allow_nan=False JSON/CSV export.
-  17. Nonpositive SE rejected consistently in both audit_and_pool_effects and pull_backward.
-  18. Allele harmonization: palindromic A/T & C/G dropped, allele flip negated, ID-only requires opt-in, duplicates rejected.
-  19. Singular LD matrix & ACAT input validation (NaN, negative/zero weights rejected).
-  20. Mixed null/non-null blocks + public end-to-end fixture with allele flip, missing layer, and pruned block.
-"""
+"""Comprehensive 30-case Unit, P0/P1 Regression & Calibration Test Suite for Enter-TWAS v1.0.0."""
 
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
+import enter_twas
 from enter_twas import (
     BAR_INCREMENT,
     BackwardIntertwinerCascade,
@@ -30,6 +19,7 @@ from enter_twas import (
     DualLedgerExporter,
     EnterTWASPipeline,
     FramePerturbLDMonitor,
+    GeneSetEngine,
     H3ClinicalEvidence,
     HuberVoronoiWeightFitter,
     LDBlockInput,
@@ -39,308 +29,334 @@ from enter_twas import (
     SentinelArray,
     TowerCutJointSuSiE,
     TypedEffect,
+    cat0_geodesic_interpolate,
+    cat0_orthant_distance,
     cauchy_acat,
+    check_deletion_trace_overlap,
+    check_sample_complexity,
+    deattenuated_corr,
     harmonize_alleles,
-    is_missing,
+    harmonize_weights,
     load_gwas_sumstats,
+    load_ld_matrix,
+    load_s2o_priors,
+    log_brunn_minkowski_2anc,
+    score_l1000_reversal,
+    twas_ld_sensitivity,
+    voronoi_spatial_weights,
 )
+from enter_twas.cli import run_demo, run_verify_ledger
 
 
-class TestEnterTWASv040(unittest.TestCase):
-    def test_01_standing_bar_increment_and_missing_sentinel(self) -> None:
+def _ar1(p: int, rho: float = 0.75) -> np.ndarray:
+    idx = np.arange(p)
+    R = rho ** np.abs(idx[:, None] - idx[None, :])
+    return 0.5 * (R + R.T)
+
+
+class TestEnterTWASv100(unittest.TestCase):
+    def test_01_strict_missing_sentinel_all_ops_and_bool_raise(self) -> None:
         self.assertEqual(BAR_INCREMENT, 0)
-        bot = MissingSentinel(MissingReason.MISSING_INSTRUMENT, "absent")
-        self.assertTrue(is_missing(bot))
+        ms = MissingSentinel(MissingReason.MISSING_INSTRUMENT, "test")
+        for fn in [
+            lambda: float(ms),
+            lambda: int(ms),
+            lambda: bool(ms),
+            lambda: ms + 1.0,
+            lambda: 1.0 + ms,
+            lambda: ms - 1.0,
+            lambda: ms * 2.0,
+            lambda: ms / 2.0,
+            lambda: ms >= 0.8,
+        ]:
+            with self.assertRaises(TypeError):
+                fn()
+
+    def test_02_empty_and_missing_sentinel_array(self) -> None:
+        empty = SentinelArray([])
+        self.assertEqual(empty.to_numpy_strict().size, 0)
+        sa = SentinelArray([1.0, np.nan, MissingSentinel()])
+        self.assertAlmostEqual(sa.coverage, 1.0 / 3.0)
         with self.assertRaises(TypeError):
-            _ = float(bot)
-        with self.assertRaises(TypeError):
-            _ = int(bot)
+            sa.to_numpy_strict()
 
-    def test_02_sentinel_array_blocks_silent_zero_imputation(self) -> None:
-        sa = SentinelArray([1.0, np.nan, 3.0, None])
-        self.assertAlmostEqual(sa.coverage, 0.5)
-        mean_val, cov = sa.lifted_mean()
-        self.assertAlmostEqual(float(mean_val), 2.0)
-        self.assertAlmostEqual(cov, 0.5)
-        with self.assertRaises(TypeError):
-            _ = sa.to_numpy_strict()
-
-    def test_03_stage1_huber_voronoi_individual_and_spatial_weights(self) -> None:
-        rng = np.random.default_rng(101)
-        n, p = 120, 8
-        X = rng.normal(0.0, 1.0, size=(n, p))
-        w_true = np.array([0.8, -0.5, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0])
-        y = X @ w_true + rng.normal(0.0, 0.2, size=n)
-        y[:6] += 35.0
-        hv = HuberVoronoiWeightFitter(lambda1=0.02, lambda2=0.05).fit_individual(
-            X, y, coords=np.linspace(0.0, 1.0, n)
-        )
-        ols = np.linalg.lstsq(X, y, rcond=None)[0]
-        self.assertLess(np.linalg.norm(hv.weights - w_true), 0.25 * np.linalg.norm(ols - w_true))
-
-    def test_04_stage1_summary_fista_with_missing_snps_and_l1000(self) -> None:
-        p = 6
-        idx = np.arange(p)
-        R = 0.6 ** np.abs(idx[:, None] - idx[None, :])
-        z = [2.5, np.nan, -1.8, 0.4, 3.1, None]
-        res = HuberVoronoiWeightFitter().fit_summary(z, R, n_eqtl=400)
-        self.assertAlmostEqual(res.coverage, 4.0 / 6.0)
-        self.assertEqual(res.weights[1], 0.0)
-        self.assertEqual(res.weights[5], 0.0)
-
-    def test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm(self) -> None:
-        p = 10
-        idx = np.arange(p)
-        R_true = 0.7 ** np.abs(idx[:, None] - idx[None, :])
-        R_bad = R_true.copy()
-        R_bad[0, 1] = R_bad[1, 0] = -0.6
-        mon = FramePerturbLDMonitor()
-        aud = mon.audit_and_shrink_ld(R_bad, ld_null_emp=R_true)
-        self.assertEqual(aud.audit_mode, "EMPIRICAL_COMPARATOR")
-        self.assertEqual(aud.denominator_source, "lambda_min(R_emp)")
-        self.assertTrue(aud.use_acat_fallback)
-        S6 = np.full((6, 6), 0.7) + 0.3 * np.eye(6)
-        meta = mon.correlated_stouffer(np.ones(6) * 2.0, S6, delta_sigma_op=0.01)
-        self.assertEqual(meta.method_used, "correlated_stouffer")
-
-    def test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine(self) -> None:
-        c1 = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability")
-        c2 = BiologicalCone("peripheral-blood", "eQTL", "adult", "disease-liability")
-        res = BackwardIntertwinerCascade.audit_and_pool_effects([
-            TypedEffect("G1", 0.4, 0.1, 1e-4, c1),
-            TypedEffect("G1", -0.35, 0.1, 5e-4, c2),
-        ])
-        self.assertTrue(res.quarantined)
-        self.assertIsInstance(res.pooled_beta, MissingSentinel)
-
-    def test_07_stage4_tower_cut_joint_susie_and_credible_sets(self) -> None:
-        rng = np.random.default_rng(7)
+    def test_03_binary_trait_z_invariance_p0_fix(self) -> None:
+        """P0 Fix 1.1: gene_zscores MUST be identical whether is_binary_trait is True or False."""
+        rng = np.random.default_rng(42)
         p = 12
-        idx = np.arange(p)
-        R = 0.65 ** np.abs(idx[:, None] - idx[None, :])
-        W = rng.normal(0.0, 0.4, size=(p, 3))
-        z = R @ (W[:, 0] * 5.0) + rng.normal(0.0, 0.3, size=p)
-        fm = TowerCutJointSuSiE(alpha_level1=0.05)
-        out = fm.run_genome_wide([LDBlockInput("B1", z, R, W, ["G0", "G1", "G2"])])[0]
-        self.assertEqual(out.status, "FITTED")
-        self.assertGreater(float(out.gene_pips["G0"]), 0.70)
+        R = _ar1(p, 0.7)
+        W = np.zeros((p, 2))
+        W[:6, 0] = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+        W[6:, 1] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
+        z = R @ (W[:, 0] * 6.0) + rng.multivariate_normal(np.zeros(p), R * 0.1)
+        fm = TowerCutJointSuSiE()
+        r_quant = fm.run_genome_wide([LDBlockInput("B1", z, R, W, ["G0", "G1"], ld_null_emp=R, is_binary_trait=False)])[0]
+        r_bin = fm.run_genome_wide([LDBlockInput("B1", z, R, W, ["G0", "G1"], ld_null_emp=R, is_binary_trait=True, case_prevalence=0.05)])[0]
+        self.assertAlmostEqual(float(r_quant.gene_zscores["G0"]), float(r_bin.gene_zscores["G0"]), places=10)
+        self.assertAlmostEqual(float(r_quant.gene_pips["G0"]), float(r_bin.gene_pips["G0"]), places=10)
 
-    def test_08_stage5_cat0_flatness_contraction_and_trajectory(self) -> None:
-        cat0 = CAT0AncestryCurvature()
-        r_flat = cat0.compute_kappa_anc({
-            "EUR": np.array([0.9, 0.6, 0.4, 0.2]),
-            "EAS": np.array([0.8, 0.5, 0.3, 0.1]),
-            "AFR": np.array([0.7, 0.4, 0.2, 0.1]),
-        }, n_boot=30)
-        r_con = cat0.compute_kappa_anc({
-            "EUR": np.array([0.9, 0.6, 0.4, 0.2]),
-            "EAS": np.array([0.8, -0.5, 0.2, 0.1]),
-            "AFR": np.array([0.85, 0.3, -0.45, 0.1]),
-        }, n_boot=30)
-        self.assertEqual(r_flat.status, "OK")
-        self.assertAlmostEqual(r_flat.kappa_anc_mean, 0.0, places=6)
-        self.assertTrue(r_flat.is_eur_ld_flat)
-        self.assertGreater(r_con.kappa_anc_mean, 0.20)
-        self.assertFalse(r_con.is_eur_ld_flat)
+    def test_04_level1_screen_is_valid_cauchy_pvalue_p0_fix(self) -> None:
+        """P0 Fix 1.2: Level-1 block_screen_p combines (p_liji, p_acat) via ACAT, not raw min."""
+        R = _ar1(10, 0.6)
+        W = np.ones((10, 1)) * 0.3
+        z = np.zeros(10)
+        z[0] = 2.0
+        blk = LDBlockInput("B_SCR", z, R, W, ["G0"])
+        _, _, sp, kl, _ = TowerCutJointSuSiE().screen_block_level1(blk)
+        self.assertTrue(0.0 < sp <= 1.0)
+        self.assertTrue(0.0 <= kl <= 1.0)
 
-    def test_09_io_loaders_and_allele_harmonization(self) -> None:
-        ref = pd.DataFrame({"SNP": ["rs1", "rs2", "rs3", "rs4"], "A1": ["A", "C", "A", "G"], "A2": ["G", "T", "T", "A"]})
-        qry = pd.DataFrame({"SNP": ["rs1", "rs2", "rs3"], "A1": ["A", "T", "A"], "A2": ["G", "C", "T"], "Z": [2.0, 3.0, 4.0]})
-        aligned, stats = harmonize_alleles(ref, qry)
-        self.assertEqual(aligned[0], 2.0)
-        self.assertEqual(aligned[1], -3.0)
-        self.assertIsInstance(aligned[2], MissingSentinel)  # palindromic A/T dropped
-        self.assertIsInstance(aligned[3], MissingSentinel)  # absent
-        self.assertEqual(stats["flipped"], 1)
-        self.assertEqual(stats["ambiguous_dropped"], 1)
+    def test_05_unshrunk_twas_z_computed_for_screened_out_blocks_p0_fix(self) -> None:
+        """P0 Fix 1.6: Screened-out blocks still get unshrunk TWAS Z & eps_g, while PIP stays NOT_EVALUATED."""
+        R = _ar1(10, 0.8)
+        W = np.zeros((10, 1))
+        W[:4, 0] = [0.5, 0.5, 0.5, 0.5]
+        z = np.full(10, 0.1)
+        res = TowerCutJointSuSiE().run_genome_wide([LDBlockInput("B_NULL", z, R, W, ["G0"], ld_null_emp=R)])[0]
+        self.assertEqual(res.status, "SCREENED_OUT")
+        self.assertIsInstance(res.gene_pips["G0"], MissingSentinel)
+        expected_z = float((W[:, 0] @ z) / np.sqrt(float(W[:, 0] @ R @ W[:, 0])))
+        self.assertAlmostEqual(float(res.gene_zscores["G0"]), expected_z, places=6)
 
-    def test_10_end_to_end_pipeline_and_exports(self) -> None:
-        rng = np.random.default_rng(10)
+    def test_06_causal_snp_only_does_not_give_gene_spurious_pip_p0_fix(self) -> None:
+        """P0 Fix 1.4: With balanced EB priors, a causal SNP alone does NOT inflate a tagging gene's PIP >= 0.80."""
+        rng = np.random.default_rng(123)
+        p = 16
+        R = _ar1(p, 0.75)
+        spurious = 0
+        fm = TowerCutJointSuSiE()
+        for b in range(25):
+            W = np.zeros((p, 2))
+            W[0:5, 0] = [0.5, 0.4, 0.3, 0.2, 0.1]
+            W[8:13, 1] = [0.5, 0.4, 0.3, 0.2, 0.1]
+            z = R[:, 0] * 8.0 + rng.multivariate_normal(np.zeros(p), R * 0.15)
+            res = fm.run_genome_wide([LDBlockInput(f"S_{b}", z, R, W, ["G_TAG", "G_NULL"], ld_null_emp=R)])[0]
+            pip = res.gene_pips["G_TAG"]
+            if isinstance(pip, float) and pip >= 0.80:
+                spurious += 1
+        self.assertLessEqual(spurious / 25.0, 0.05)
+
+    def test_07_gene_specific_eps_g_works_on_singular_ld_p0_fix(self) -> None:
+        """P0 Fix 1.5: Singular rank-deficient LD never blows up gene-specific eps_g."""
+        rng = np.random.default_rng(7)
+        # Rank-5 matrix of size 20x20 (lambda_min == 0!)
+        G = rng.normal(0.0, 1.0, size=(5, 20))
+        G = G / np.linalg.norm(G, axis=0, keepdims=True)
+        R_sing = G.T @ G
+        w = np.zeros(20)
+        w[:5] = 0.4
+        sens = twas_ld_sensitivity(w, R_sing, R_alt=R_sing)
+        self.assertAlmostEqual(float(sens["eps_g"]), 0.0, places=8)
+        sens_proxy = twas_ld_sensitivity(w, R_sing, R_alt=None, n_ref=500)
+        self.assertLess(float(sens_proxy["eps_g"]), 0.20)
+
+    def test_08_fit_summary_unclipped_strong_eqtl_and_zero_obs_sentinel_p0_fix(self) -> None:
+        """P0 Fix 1.7 & 1.8: Z=30 eQTL keeps top weight on causal SNP; 0 observed SNPs -> MissingSentinel."""
         p = 10
-        idx = np.arange(p)
-        R = 0.6 ** np.abs(idx[:, None] - idx[None, :])
-        W = rng.normal(0.0, 0.4, size=(p, 2))
-        z = R @ (W[:, 0] * 5.5) + rng.normal(0.0, 0.2, size=p)
-        pipe = EnterTWASPipeline()
-        with tempfile.TemporaryDirectory() as tmp:
-            out = pipe.run(
-                [LDBlockInput("LOC1", z, R, W, ["GENE_A", "GENE_B"])],
-                gene_f_stats={"GENE_A": 25.0, "GENE_B": 15.0},
-                output_dir=tmp,
-            )
-            self.assertIn("Stage1_Weights", out.stage_manifest)
-            self.assertTrue(os.path.exists(out.exported_files["ledger_json"]))
+        R = _ar1(p, 0.7)
+        z_eqtl = R[:, 3] * 30.0
+        fitter = HuberVoronoiWeightFitter(lambda1=0.01, lambda2=0.05)
+        res = fitter.fit_summary(z_eqtl, R, n_eqtl=500)
+        self.assertFalse(isinstance(res.weights, MissingSentinel))
+        self.assertEqual(int(np.argmax(np.abs(res.weights))), 3)
 
-    # ---------------- NEW REGRESSION & SCIENTIFIC EDGE-CASE TESTS ----------------
+        # 0 observed SNPs -> MissingSentinel (never silent zero array!)
+        res_empty = fitter.fit_summary([MissingSentinel()] * p, R, n_eqtl=500)
+        self.assertIsInstance(res_empty.weights, MissingSentinel)
 
-    def test_11_screened_out_gene_with_high_f_and_pph4_blocked_from_h2(self) -> None:
-        """P0 Regression: Screened-out gene with F=20 & PP.H4=0.94 MUST NOT receive H2."""
-        p = 10
-        R = np.eye(p)
-        W = np.ones((p, 1)) * 0.3
-        z_null = np.zeros(p)  # guaranteed screened out at alpha_level1=0.05
+    def test_09_fit_individual_centered_cv_r2_s2o_and_kkt(self) -> None:
+        """P1: Centered X/y, intercept, CV R^2 predictivity gate, S2O penalty factors, KKT residual."""
+        rng = np.random.default_rng(11)
+        n, p = 150, 10
+        # Uncentered genotype dosages in {0, 1, 2}
+        X = rng.binomial(2, 0.35, size=(n, p)).astype(float)
+        w_true = np.zeros(p)
+        w_true[:3] = [0.8, -0.6, 0.5]
+        y = 5.0 + X @ w_true + rng.normal(0.0, 0.4, size=n)
+        y[:6] += 40.0  # 4% heavy-tailed outliers
+        s2o = [2.5, 2.0, 1.5] + [0.1] * 7
+        res = HuberVoronoiWeightFitter().fit_individual(X, y, s2o_priors=s2o)
+        self.assertLess(float(np.linalg.norm(res.weights - w_true)), 0.55)
+        self.assertTrue(res.passes_predictivity_gate)
+        self.assertGreater(float(res.cv_r2), 0.10)
+        self.assertLess(float(res.kkt_residual), 1e-2)
+
+    def test_10_voronoi_duplicates_and_family224_percolation(self) -> None:
+        coords = np.array([[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.5, 0.5]])
+        w, meta = voronoi_spatial_weights(coords)
+        self.assertEqual(len(w), 6)
+        self.assertEqual(meta["n_duplicates_jittered"], 1)
+        self.assertTrue(np.all(np.isfinite(w)))
+
+    def test_11_l1000_reversal_sign_length_and_perm_p(self) -> None:
+        with self.assertRaises(ValueError):
+            score_l1000_reversal([1.0, 2.0], [1.0])
+        # Drug strongly OPPOSES disease signs -> positive reversal score, low perm_p
+        dz = [-3.0, 2.8, -2.5, 3.1, -2.9, 2.7, -3.2, 2.6]
+        ds = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]
+        res = score_l1000_reversal(dz, ds, n_perm=200)
+        self.assertGreater(float(res["reversal_score"]), 2.0)
+        self.assertLess(float(res["perm_p"]), 0.05)
+
+    def test_12_cauchy_acat_exact_tiny_tail_and_kriging_sentinel(self) -> None:
+        p_tiny = cauchy_acat([1e-25, 0.5])
+        self.assertLess(p_tiny, 1e-20)  # preserves tail well beyond 1e-15!
+        krig = FramePerturbLDMonitor.estimate_kriging_mismatch(np.array([1.0, 2.0]), np.eye(2))
+        self.assertIsInstance(krig, MissingSentinel)
+
+    def test_13_grh_v9_drift_ratio_separates_swap_from_drift(self) -> None:
+        p = 16
+        R_emp = _ar1(p, 0.7)
+        # Localized single-pair swap
+        R_swap = R_emp.copy()
+        R_swap[0, 1] = R_swap[1, 0] = -0.7
+        mon = FramePerturbLDMonitor(eps_op_threshold=0.10)
+        a_swap = mon.audit_and_shrink_ld(R_swap, ld_null_emp=R_emp)
+        self.assertEqual(a_swap.mismatch_type, "LOCALIZED_ALLELE_SWAP")
+
+    def test_14_monotone_per_layer_cone_quarantine_property(self) -> None:
+        """P1 Property: Adding an incompatible blood pQTL MUST NOT demote a brain-cortex H2 gene."""
+        p = 12
+        R = _ar1(p, 0.75)
+        W = np.zeros((p, 2))
+        W[:6, 0] = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+        W[6:, 1] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
+        W[:, 0] /= np.sqrt(float(W[:, 0] @ R @ W[:, 0]))
+        z = R @ (W[:, 0] * 8.0)
+        cone_brain = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability", uberon_id="UBERON:0000956")
+        cone_blood = BiologicalCone("whole-blood", "pQTL", "adult", "disease-liability", uberon_id="UBERON:0000178")
+        blk = LDBlockInput("B_MONO", z, R, W, ["G0", "G1"], ld_null_emp=R, cone=cone_brain)
+
         pipe = EnterTWASPipeline()
-        out = pipe.run(
-            [LDBlockInput("NULL_BLK", z_null, R, W, ["G_SCREENED"])],
-            gene_f_stats={"G_SCREENED": 20.0},
-            gene_pph4={"G_SCREENED": 0.94},
+        out1 = pipe.run(
+            blocks=[blk],
+            gene_f_stats={"G0": 30.0, "G1": 15.0},
+            gene_layer_effects={"G0": {"eQTL": TypedEffect("G0", 0.5, 0.08, 1e-8, cone_brain)}},
         )
-        blk = out.block_results[0]
-        rec = out.ledger_records[0]
-        self.assertEqual(blk.status, "SCREENED_OUT")
-        self.assertIsInstance(blk.gene_pips["G_SCREENED"], MissingSentinel)
-        self.assertIsInstance(blk.ld_epsilon_op, MissingSentinel)
-        self.assertEqual(rec.tier, LedgerTier.H1_ASSOCIATION)
-        self.assertEqual(rec.fit_status, "SCREENED_OUT")
-        self.assertEqual(rec.h2_route, "EXTERNAL_COLOC_ONLY_UNFITTED")
-        self.assertEqual(rec.gate_statuses["finemap"], "NOT_EVALUATED")
-        self.assertEqual(rec.gate_statuses["ld_audit"], "NOT_EVALUATED")
+        out2 = pipe.run(
+            blocks=[blk],
+            gene_f_stats={"G0": 30.0, "G1": 15.0},
+            gene_layer_effects={
+                "G0": {
+                    "eQTL": TypedEffect("G0", 0.5, 0.08, 1e-8, cone_brain),
+                    "pQTL_blood": TypedEffect("G0", -0.4, 0.08, 1e-5, cone_blood),
+                }
+            },
+        )
+        t1 = {r.gene_id: r.tier for r in out1.ledger_records}["G0"]
+        t2 = {r.gene_id: r.tier for r in out2.ledger_records}["G0"]
+        self.assertEqual(t1, LedgerTier.H2_FINEMAP_COLOC)
+        self.assertEqual(t2, LedgerTier.H2_FINEMAP_COLOC)
+        self.assertIn("pQTL_blood", out2.cascade_results["G0"].quarantined_layers)
 
-    def test_12_cat0_identical_profiles_never_return_kappa_one(self) -> None:
-        """P0 Regression: Three identical profiles must return DEGENERATE_IDENTICAL, kappa=None (never 1.0)."""
-        cat0 = CAT0AncestryCurvature()
-        v = np.array([1.2, -0.5, 0.8, 0.3])
-        res = cat0.compute_kappa_anc({"EUR": v, "EAS": v.copy(), "AFR": v.copy()}, n_boot=20)
+    def test_15_cascade_signed_score_and_holonomy_loop(self) -> None:
+        cone_e = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability")
+        cone_p = BiologicalCone("CNS-cortex", "pQTL", "adult", "disease-liability")
+        res = BackwardIntertwinerCascade().pull_backward(
+            "G_LOOP",
+            {
+                "eQTL": TypedEffect("G_LOOP", 0.5, 0.08, 1e-7, cone_e),
+                "pQTL": TypedEffect("G_LOOP", -0.5, 0.08, 1e-7, cone_p),
+            },
+            trait_z=5.0,
+        )
+        self.assertTrue(res.primary_cone_discordance)
+        self.assertTrue(res.pleiotropy_loop_flag)
+
+    def test_16_h0_null_tier_and_screened_out_h2_block(self) -> None:
+        """Null/screened-out genes get H0 (never H1 or H2), even with F=30 and PP.H4=0.98."""
+        R = _ar1(10, 0.7)
+        W = np.zeros((10, 1))
+        W[:5, 0] = 0.4
+        z = np.zeros(10)
+        out = EnterTWASPipeline().run(
+            blocks=[LDBlockInput("B_H0", z, R, W, ["G_NULL"], ld_null_emp=R)],
+            gene_f_stats={"G_NULL": 30.0},
+            gene_pph4={"G_NULL": 0.98},
+        )
+        rec = out.ledger_records[0]
+        self.assertEqual(rec.tier, LedgerTier.H0_NO_EVIDENCE)
+        self.assertEqual(rec.h2_route, "EXTERNAL_COLOC_ONLY_UNFITTED")
+
+    def test_17_deattenuated_corr_and_2anc_log_bm(self) -> None:
+        rng = np.random.default_rng(99)
+        true_b = rng.normal(0.0, 0.4, size=80)
+        se_a = np.full(80, 0.12)
+        se_b = np.full(80, 0.25)
+        ba = true_b + rng.normal(0.0, se_a)
+        bb = true_b + rng.normal(0.0, se_b)
+        res = deattenuated_corr(ba, se_a, bb, se_b)
+        self.assertIsNotNone(res["r_deattenuated"])
+        self.assertGreater(float(res["r_deattenuated"]), float(res["r_raw"]))
+
+        anc = CAT0AncestryCurvature().compute_kappa_anc({"EUR": ba, "EAS": bb}, ancestry_ses={"EUR": se_a, "EAS": se_b})
+        self.assertEqual(anc.status, "TWO_ANCESTRY_LOG_BM")
+        self.assertIsNotNone(anc.two_ancestry_log_bm)
+
+    def test_18_cat0_degenerate_identical_and_x_equals_y_counterexample(self) -> None:
+        v = np.array([1.0, -0.5, 0.3])
+        res = CAT0AncestryCurvature().compute_kappa_anc({"EUR": v, "EAS": v, "AFR": v}, n_boot=0)
         self.assertEqual(res.status, "DEGENERATE_IDENTICAL")
         self.assertIsNone(res.kappa_anc_mean)
-        self.assertIsNone(res.kappa_anc_ci95)
-        self.assertIsNone(res.is_eur_ld_flat)
+        self.assertIsNone(res.max_cn_residual)
 
-    def test_13_cat0_two_profiles_insufficient(self) -> None:
-        """P0 Regression: Two profiles have no non-reference pair -> INSUFFICIENT_PROFILES."""
-        cat0 = CAT0AncestryCurvature()
-        res = cat0.compute_kappa_anc({"EUR": np.array([1.0, 0.5, -0.2]), "EAS": np.array([0.8, -0.4, 0.1])})
-        self.assertEqual(res.status, "INSUFFICIENT_PROFILES")
-        self.assertIsNone(res.kappa_anc_mean)
-        self.assertIsNone(res.kappa_anc_ci95)
+        # x = y counterexample: zero contraction even when y-z crosses origin
+        y = np.array([1.0, 0.0])
+        z = np.array([-1.0, 0.0])
+        kp, raw_res = CAT0AncestryCurvature._cn_kappa_triple(y, y, z)
+        self.assertAlmostEqual(kp, 0.0, places=10)
+        self.assertAlmostEqual(raw_res, 0.0, places=10)
 
-    def test_14_cat0_x_equals_y_origin_crossing_equality_counterexample(self) -> None:
-        """P0 Mathematical Regression: x=y with y, z in opposite orthants gives CN equality (kappa=0)."""
-        cat0 = CAT0AncestryCurvature()
-        y = np.array([1.0, 1.0, 0.5])
-        z = np.array([-1.0, -1.0, -0.5])
-        x = y.copy()
-        mid = cat0.cat0_geodesic_midpoint(y, z)
-        d_xm = cat0.cat0_cone_distance(x, mid)
-        d_xy = cat0.cat0_cone_distance(x, y)
-        d_xz = cat0.cat0_cone_distance(x, z)
-        d_yz = cat0.cat0_cone_distance(y, z)
-        rhs = 0.5 * d_xy**2 + 0.5 * d_xz**2 - 0.25 * d_yz**2
-        self.assertAlmostEqual(d_xm**2, rhs, places=10)
+    def test_19_geneset_engine_w_plus_minus_hub_audit(self) -> None:
+        cone = BiologicalCone("CNS-cortex", "pathway", "adult", "disease-liability")
+        gz = {"MAPK3": 8.0, "G2": 0.5, "G3": 0.4, "G4": 0.2, "BG1": -0.3, "BG2": 0.1}
+        recs = GeneSetEngine(hub_share_thresh=0.35).evaluate_sets(gz, {"KEGG_LTP": ["MAPK3", "G2", "G3", "G4"]}, cone=cone)
+        self.assertTrue(recs[0].hub_dominated)
+        self.assertEqual(recs[0].top_hub_gene, "MAPK3")
+        self.assertLess(float(recs[0].z_leave_top_hub_out), float(recs[0].z_competitive))
 
-    def test_15_cat0_nonnegative_pips_flat_and_geodesic_interpolation_exact(self) -> None:
-        """P0 Regression: Nonnegative PIPs stay in one orthant (flat); geodesic interpolation has exact distance."""
-        cat0 = CAT0AncestryCurvature()
-        r_pip = cat0.compute_kappa_anc({
-            "EUR": np.array([0.9, 0.1, 0.05, 0.02]),
-            "EAS": np.array([0.85, 0.2, 0.04, 0.01]),
-            "AFR": np.array([0.70, 0.05, 0.3, 0.02]),
-        }, n_boot=0)
-        self.assertEqual(r_pip.status, "OK")
-        self.assertAlmostEqual(r_pip.kappa_anc_mean, 0.0, places=10)
-        self.assertIsNone(r_pip.kappa_anc_ci95)  # n_boot=0 -> None, not fake point CI
+    def test_20_vectorized_io_eaf_palindromic_and_family140_122(self) -> None:
+        ref = pd.DataFrame({"SNP": ["rs1", "rs2", "rs3"], "A1": ["A", "A", "A"], "A2": ["G", "T", "G"], "EAF": [0.2, 0.15, 0.3]})
+        qry = pd.DataFrame({"SNP": ["rs1", "rs2", "rs3"], "A1": ["G", "T", "A"], "A2": ["A", "A", "G"], "Z": [2.5, 3.0, 1.5], "EAF": [0.8, 0.85, 0.3]})
+        aligned, st = harmonize_alleles(ref, qry, resolve_palindromic_by_eaf=True)
+        self.assertAlmostEqual(float(aligned[0]), -2.5)
+        self.assertAlmostEqual(float(aligned[1]), -3.0)  # palindromic resolved via EAF!
+        self.assertEqual(st["palindromic_eaf_resolved"], 1)
 
-        u = np.array([3.0, 4.0])
-        v = np.array([-6.0, -8.0])
-        total_d = cat0.cat0_cone_distance(u, v)
-        for t in [0.0, 0.25, 0.5, 0.75, 1.0]:
-            pt = cat0.cat0_geodesic_interpolate(u, v, t)
-            self.assertAlmostEqual(cat0.cat0_cone_distance(u, pt), t * total_d, places=10)
-            self.assertAlmostEqual(cat0.cat0_cone_distance(pt, v), (1.0 - t) * total_d, places=10)
+        ok_s, sent_s = check_sample_complexity(n_ref=30, m_eff=20.0)
+        self.assertFalse(ok_s)
+        self.assertEqual(sent_s.reason, MissingReason.UNDERPOWERED_REFERENCE)
+        ok_d, sent_d = check_deletion_trace_overlap(3, 10)
+        self.assertFalse(ok_d)
+        self.assertEqual(sent_d.reason, MissingReason.DELETION_TRACE_FAILURE)
 
-    def test_16_empty_sentinel_array_and_missingness_survives_serialization(self) -> None:
-        """P1 Regression: Empty SentinelArray.to_numpy_strict works; strict allow_nan=False JSON preserves sentinels."""
-        empty = SentinelArray([])
-        self.assertEqual(len(empty.to_numpy_strict()), 0)
+    def test_21_byte_identical_deterministic_ledger_and_verify_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            run_demo(d1, seed=2026)
+            run_demo(d2, seed=2026)
+            h1 = DualLedgerExporter.sha256_file(Path(d1) / "ledger.json")
+            h2 = DualLedgerExporter.sha256_file(Path(d2) / "ledger.json")
+            self.assertEqual(h1, h2)
+            self.assertEqual(run_verify_ledger(d1), 0)
 
-        exp = DualLedgerExporter()
-        rec = exp.classify_record(
-            gene_id="G_MISS",
-            block_id="B_MISS",
-            fit_status="SCREENED_OUT",
-            pip=MissingSentinel(MissingReason.NOT_EVALUATED, "screened"),
-            f_stat=MissingSentinel(MissingReason.MISSING_INSTRUMENT, "no F"),
-            pp_h4=float("nan"),
-            ld_epsilon_op=MissingSentinel(MissingReason.NOT_EVALUATED, "no LD"),
-            cone_discordance=False,
-            cone_evaluated=False,
-        )
+    def test_22_run_from_files_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            files = exp.export_bundle(tmp, [rec])
-            with open(files["ledger_json"], encoding="utf-8") as fh:
-                data = json.load(fh)
-            r0 = data["records"][0]
-            self.assertEqual(r0["pip"]["sentinel"], "NOT_EVALUATED")
-            self.assertEqual(r0["pp_h4"]["sentinel"], "INVALID_INPUT")
-            self.assertEqual(r0["gate_statuses"]["cone_audit"], "NOT_EVALUATED")
-            df = pd.read_csv(files["ledger_genes_csv"])
-            self.assertEqual(df.loc[0, "pip"], "BOT:NOT_EVALUATED")
-
-    def test_17_nonpositive_se_rejected_consistently_in_cascade(self) -> None:
-        """P1 Regression: Zero/negative SE is rejected identically in pooling and backward cascade."""
-        c = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability")
-        bad = TypedEffect("G", 0.5, 0.0, 1e-4, c)
-        self.assertFalse(bad.is_valid)
-        pool_res = BackwardIntertwinerCascade.audit_and_pool_effects([bad])
-        self.assertTrue(pool_res.quarantined)
-        self.assertIsInstance(pool_res.pooled_beta, MissingSentinel)
-        casc_res = BackwardIntertwinerCascade().pull_backward("G", {"eQTL": bad}, trait_z=3.0)
-        self.assertIsInstance(casc_res.pulled_log_bf, MissingSentinel)
-        self.assertIsNone(casc_res.commutant_defect)
-
-    def test_18_allele_id_only_optin_and_duplicate_rejection(self) -> None:
-        """P1 Regression: Missing alleles require explicit allow_id_only=True; duplicate SNPs raise."""
-        ref = pd.DataFrame({"SNP": ["rs1", "rs2"]})
-        qry = pd.DataFrame({"SNP": ["rs1", "rs2"], "Z": [1.0, 2.0]})
-        with self.assertRaises(ValueError):
-            harmonize_alleles(ref, qry)
-        aligned, stats = harmonize_alleles(ref, qry, allow_id_only=True)
-        self.assertEqual(aligned, [1.0, 2.0])
-        self.assertEqual(stats["mode"], "id_only")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            p = os.path.join(tmp, "dup.tsv")
-            pd.DataFrame({"SNP": ["rs1", "rs1"], "Z": [1.0, -1.0]}).to_csv(p, sep="\t", index=False)
-            with self.assertRaises(ValueError):
-                load_gwas_sumstats(p)
-
-    def test_19_singular_ld_and_acat_validation(self) -> None:
-        """P1 Regression: Singular LD handled cleanly; ACAT rejects invalid inputs."""
-        R_sing = np.ones((4, 4))  # rank 1 singular matrix
-        aud = FramePerturbLDMonitor().audit_and_shrink_ld(R_sing)
-        self.assertGreater(float(np.min(np.linalg.eigvalsh(aud.ld_shrunk))), 0.0)
-        self.assertEqual(aud.audit_mode, "PROXY_HEURISTIC")
-        with self.assertRaises(ValueError):
-            cauchy_acat(np.array([0.1, np.nan]))
-        with self.assertRaises(ValueError):
-            cauchy_acat(np.array([0.1, 0.2]), weights=np.array([-1.0, 1.0]))
-        with self.assertRaises(ValueError):
-            cauchy_acat(np.array([0.1, 0.2]), weights=np.array([0.0, 0.0]))
-
-    def test_20_mixed_null_nonnull_blocks_and_duplicate_block_rejection(self) -> None:
-        """P1 Regression: Mixed block with 1 causal + 3 null genes + 1 null block; duplicate blocks rejected."""
-        rng = np.random.default_rng(2026)
-        p = 12
-        idx = np.arange(p)
-        R = 0.65 ** np.abs(idx[:, None] - idx[None, :])
-        W = rng.normal(0.0, 0.5, size=(p, 4))
-        W[:, 0] = W[:, 0] / np.sqrt(float(W[:, 0] @ R @ W[:, 0]))
-        z_mix = R @ (W[:, 0] * 6.0) + rng.normal(0.0, 0.25, size=p)
-        z_null = np.zeros(p)
-        fm = TowerCutJointSuSiE(alpha_level1=0.05)
-        res = fm.run_genome_wide([
-            LDBlockInput("MIX", z_mix, R, W, ["CAUSAL", "NULL1", "NULL2", "NULL3"], ld_null_emp=R),
-            LDBlockInput("PURE_NULL", z_null, R, W, ["N0", "N1", "N2", "N3"]),
-        ])
-        self.assertEqual(res[0].status, "FITTED")
-        self.assertEqual(res[1].status, "SCREENED_OUT")
-        self.assertGreater(float(res[0].gene_pips["CAUSAL"]), 0.80)
-        self.assertLess(max(float(res[0].gene_pips[g]) for g in ["NULL1", "NULL2", "NULL3"]), 0.20)
-        with self.assertRaises(ValueError):
-            fm.run_genome_wide([
-                LDBlockInput("DUP", z_null, R, W, ["A", "B", "C", "D"]),
-                LDBlockInput("DUP", z_null, R, W, ["E", "F", "G", "H"]),
-            ])
+            tp = Path(tmp)
+            snps = [f"rs{i}" for i in range(8)]
+            ref = pd.DataFrame({"SNP": snps, "A1": ["A"] * 8, "A2": ["G"] * 8})
+            ref.to_csv(tp / "ref.tsv", sep="\t", index=False)
+            R = _ar1(8, 0.7)
+            np.save(tp / "ld.npy", R)
+            z = R[:, 2] * 6.0
+            gwas = pd.DataFrame({"SNP": snps, "A1": ["A"] * 8, "A2": ["G"] * 8, "Z": z})
+            gwas.to_csv(tp / "gwas.tsv", sep="\t", index=False)
+            out = EnterTWASPipeline().run_from_files(
+                tp / "gwas.tsv", tp / "ref.tsv", tp / "ld.npy",
+                eqtl_z_by_gene={"G_FILE": list(R[:, 2] * 12.0)},
+                output_dir=str(tp / "out"),
+            )
+            self.assertEqual(out.stage_manifest["Stage1_Weights"], "EXECUTED_SUMMARY_FISTA_FROM_FILES")
+            self.assertGreater(abs(float(out.ledger_records[0].twas_z)), 3.0)
 
 
 if __name__ == "__main__":

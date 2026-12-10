@@ -1,35 +1,51 @@
-test_01_standing_bar_increment_and_missing_sentinel (test_enter_twas.TestEnterTWASv040.test_01_standing_bar_increment_and_missing_sentinel) ... ok
-test_02_sentinel_array_blocks_silent_zero_imputation (test_enter_twas.TestEnterTWASv040.test_02_sentinel_array_blocks_silent_zero_imputation) ... ok
-test_03_stage1_huber_voronoi_individual_and_spatial_weights (test_enter_twas.TestEnterTWASv040.test_03_stage1_huber_voronoi_individual_and_spatial_weights) ... ok
-test_04_stage1_summary_fista_with_missing_snps_and_l1000 (test_enter_twas.TestEnterTWASv040.test_04_stage1_summary_fista_with_missing_snps_and_l1000) ... ok
-test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm (test_enter_twas.TestEnterTWASv040.test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm) ... ok
-test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine (test_enter_twas.TestEnterTWASv040.test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine) ... ok
-test_07_stage4_tower_cut_joint_susie_and_credible_sets (test_enter_twas.TestEnterTWASv040.test_07_stage4_tower_cut_joint_susie_and_credible_sets) ... ok
-test_08_stage5_cat0_flatness_contraction_and_trajectory (test_enter_twas.TestEnterTWASv040.test_08_stage5_cat0_flatness_contraction_and_trajectory) ... ok
-test_09_io_loaders_and_allele_harmonization (test_enter_twas.TestEnterTWASv040.test_09_io_loaders_and_allele_harmonization) ... ok
-test_10_end_to_end_pipeline_and_exports (test_enter_twas.TestEnterTWASv040.test_10_end_to_end_pipeline_and_exports) ... ok
-test_11_screened_out_gene_with_high_f_and_pph4_blocked_from_h2 (test_enter_twas.TestEnterTWASv040.test_11_screened_out_gene_with_high_f_and_pph4_blocked_from_h2)
-P0 Regression: Screened-out gene with F=20 & PP.H4=0.94 MUST NOT receive H2. ... ok
-test_12_cat0_identical_profiles_never_return_kappa_one (test_enter_twas.TestEnterTWASv040.test_12_cat0_identical_profiles_never_return_kappa_one)
-P0 Regression: Three identical profiles must return DEGENERATE_IDENTICAL, kappa=None (never 1.0). ... ok
-test_13_cat0_two_profiles_insufficient (test_enter_twas.TestEnterTWASv040.test_13_cat0_two_profiles_insufficient)
-P0 Regression: Two profiles have no non-reference pair -> INSUFFICIENT_PROFILES. ... ok
-test_14_cat0_x_equals_y_origin_crossing_equality_counterexample (test_enter_twas.TestEnterTWASv040.test_14_cat0_x_equals_y_origin_crossing_equality_counterexample)
-P0 Mathematical Regression: x=y with y, z in opposite orthants gives CN equality (kappa=0). ... ok
-test_15_cat0_nonnegative_pips_flat_and_geodesic_interpolation_exact (test_enter_twas.TestEnterTWASv040.test_15_cat0_nonnegative_pips_flat_and_geodesic_interpolation_exact)
-P0 Regression: Nonnegative PIPs stay in one orthant (flat); geodesic interpolation has exact distance. ... ok
-test_16_empty_sentinel_array_and_missingness_survives_serialization (test_enter_twas.TestEnterTWASv040.test_16_empty_sentinel_array_and_missingness_survives_serialization)
-P1 Regression: Empty SentinelArray.to_numpy_strict works; strict allow_nan=False JSON preserves sentinels. ... ok
-test_17_nonpositive_se_rejected_consistently_in_cascade (test_enter_twas.TestEnterTWASv040.test_17_nonpositive_se_rejected_consistently_in_cascade)
-P1 Regression: Zero/negative SE is rejected identically in pooling and backward cascade. ... ok
-test_18_allele_id_only_optin_and_duplicate_rejection (test_enter_twas.TestEnterTWASv040.test_18_allele_id_only_optin_and_duplicate_rejection)
-P1 Regression: Missing alleles require explicit allow_id_only=True; duplicate SNPs raise. ... ok
-test_19_singular_ld_and_acat_validation (test_enter_twas.TestEnterTWASv040.test_19_singular_ld_and_acat_validation)
-P1 Regression: Singular LD handled cleanly; ACAT rejects invalid inputs. ... ok
-test_20_mixed_null_nonnull_blocks_and_duplicate_block_rejection (test_enter_twas.TestEnterTWASv040.test_20_mixed_null_nonnull_blocks_and_duplicate_block_rejection)
-P1 Regression: Mixed block with 1 causal + 3 null genes + 1 null block; duplicate blocks rejected. ... ok
+test_01_strict_missing_sentinel_all_ops_and_bool_raise (test_enter_twas.TestEnterTWASv100.test_01_strict_missing_sentinel_all_ops_and_bool_raise) ... ok
+test_02_empty_and_missing_sentinel_array (test_enter_twas.TestEnterTWASv100.test_02_empty_and_missing_sentinel_array) ... ok
+test_03_binary_trait_z_invariance_p0_fix (test_enter_twas.TestEnterTWASv100.test_03_binary_trait_z_invariance_p0_fix)
+P0 Fix 1.1: gene_zscores MUST be identical whether is_binary_trait is True or False. ... ok
+test_04_level1_screen_is_valid_cauchy_pvalue_p0_fix (test_enter_twas.TestEnterTWASv100.test_04_level1_screen_is_valid_cauchy_pvalue_p0_fix)
+P0 Fix 1.2: Level-1 block_screen_p combines (p_liji, p_acat) via ACAT, not raw min. ... ok
+test_05_unshrunk_twas_z_computed_for_screened_out_blocks_p0_fix (test_enter_twas.TestEnterTWASv100.test_05_unshrunk_twas_z_computed_for_screened_out_blocks_p0_fix)
+P0 Fix 1.6: Screened-out blocks still get unshrunk TWAS Z & eps_g, while PIP stays NOT_EVALUATED. ... ok
+test_06_causal_snp_only_does_not_give_gene_spurious_pip_p0_fix (test_enter_twas.TestEnterTWASv100.test_06_causal_snp_only_does_not_give_gene_spurious_pip_p0_fix)
+P0 Fix 1.4: With balanced EB priors, a causal SNP alone does NOT inflate a tagging gene's PIP >= 0.80. ... ok
+test_07_gene_specific_eps_g_works_on_singular_ld_p0_fix (test_enter_twas.TestEnterTWASv100.test_07_gene_specific_eps_g_works_on_singular_ld_p0_fix)
+P0 Fix 1.5: Singular rank-deficient LD never blows up gene-specific eps_g. ... ok
+test_08_fit_summary_unclipped_strong_eqtl_and_zero_obs_sentinel_p0_fix (test_enter_twas.TestEnterTWASv100.test_08_fit_summary_unclipped_strong_eqtl_and_zero_obs_sentinel_p0_fix)
+P0 Fix 1.7 & 1.8: Z=30 eQTL keeps top weight on causal SNP; 0 observed SNPs -> MissingSentinel. ... ok
+test_09_fit_individual_centered_cv_r2_s2o_and_kkt (test_enter_twas.TestEnterTWASv100.test_09_fit_individual_centered_cv_r2_s2o_and_kkt)
+P1: Centered X/y, intercept, CV R^2 predictivity gate, S2O penalty factors, KKT residual. ... ok
+test_10_voronoi_duplicates_and_family224_percolation (test_enter_twas.TestEnterTWASv100.test_10_voronoi_duplicates_and_family224_percolation) ... ok
+test_11_l1000_reversal_sign_length_and_perm_p (test_enter_twas.TestEnterTWASv100.test_11_l1000_reversal_sign_length_and_perm_p) ... ok
+test_12_cauchy_acat_exact_tiny_tail_and_kriging_sentinel (test_enter_twas.TestEnterTWASv100.test_12_cauchy_acat_exact_tiny_tail_and_kriging_sentinel) ... ok
+test_13_grh_v9_drift_ratio_separates_swap_from_drift (test_enter_twas.TestEnterTWASv100.test_13_grh_v9_drift_ratio_separates_swap_from_drift) ... ok
+test_14_monotone_per_layer_cone_quarantine_property (test_enter_twas.TestEnterTWASv100.test_14_monotone_per_layer_cone_quarantine_property)
+P1 Property: Adding an incompatible blood pQTL MUST NOT demote a brain-cortex H2 gene. ... ok
+test_15_cascade_signed_score_and_holonomy_loop (test_enter_twas.TestEnterTWASv100.test_15_cascade_signed_score_and_holonomy_loop) ... ok
+test_16_h0_null_tier_and_screened_out_h2_block (test_enter_twas.TestEnterTWASv100.test_16_h0_null_tier_and_screened_out_h2_block)
+Null/screened-out genes get H0 (never H1 or H2), even with F=30 and PP.H4=0.98. ... ok
+test_17_deattenuated_corr_and_2anc_log_bm (test_enter_twas.TestEnterTWASv100.test_17_deattenuated_corr_and_2anc_log_bm) ... ok
+test_18_cat0_degenerate_identical_and_x_equals_y_counterexample (test_enter_twas.TestEnterTWASv100.test_18_cat0_degenerate_identical_and_x_equals_y_counterexample) ... ok
+test_19_geneset_engine_w_plus_minus_hub_audit (test_enter_twas.TestEnterTWASv100.test_19_geneset_engine_w_plus_minus_hub_audit) ... ok
+test_20_vectorized_io_eaf_palindromic_and_family140_122 (test_enter_twas.TestEnterTWASv100.test_20_vectorized_io_eaf_palindromic_and_family140_122) ... ok
+test_21_byte_identical_deterministic_ledger_and_verify_cli (test_enter_twas.TestEnterTWASv100.test_21_byte_identical_deterministic_ledger_and_verify_cli) ... ok
+test_22_run_from_files_end_to_end (test_enter_twas.TestEnterTWASv100.test_22_run_from_files_end_to_end) ... ok
 
 ----------------------------------------------------------------------
-Ran 20 tests in 0.045s
+Ran 22 tests in 0.145s
 
 OK
+[enter-twas v1.0.0 demo] Audited 4 genes -> /tmp/tmpo0nzk9i9
+  - ledger_json: /tmp/tmpo0nzk9i9/ledger.json
+  - ledger_genes_csv: /tmp/tmpo0nzk9i9/ledger_genes.csv
+  - deviations_md: /tmp/tmpo0nzk9i9/DEVIATIONS.md
+  - master_summary_txt: /tmp/tmpo0nzk9i9/MASTER_summary.txt
+  - run_meta_json: /tmp/tmpo0nzk9i9/run_meta.json
+  - cache_manifest_json: /tmp/tmpo0nzk9i9/cache_manifest.json
+[enter-twas v1.0.0 demo] Audited 4 genes -> /tmp/tmpr4fayzhg
+  - ledger_json: /tmp/tmpr4fayzhg/ledger.json
+  - ledger_genes_csv: /tmp/tmpr4fayzhg/ledger_genes.csv
+  - deviations_md: /tmp/tmpr4fayzhg/DEVIATIONS.md
+  - master_summary_txt: /tmp/tmpr4fayzhg/MASTER_summary.txt
+  - run_meta_json: /tmp/tmpr4fayzhg/run_meta.json
+  - cache_manifest_json: /tmp/tmpr4fayzhg/cache_manifest.json
+[verify-ledger] PASSED (4 SHA256 hashes verified, BAR_INCREMENT=0).

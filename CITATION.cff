@@ -1,22 +1,21 @@
 cff-version: 1.2.0
-title: "Enter-TWAS: Operator-Bounded, Cone-Typed, Multi-Omic and Cross-Ancestry TWAS"
 message: "If you use Enter-TWAS in your research, please cite this software and the accompanying methods manuscript."
-type: software
-authors:
-  - family-names: Cheung
-    given-names: Ngo
-    affiliation: "Synapse Ledger / CGR-v2 Research Program"
+title: "Enter-TWAS: Operator-Bounded, Cone-Typed, Auditable Transcriptome-Wide Association Study Framework"
+version: "1.0.0"
+date-released: "2026-12-10"
+license: "MIT"
 repository-code: "https://github.com/cheungngo/enter-twas"
 url: "https://cgr-v2.grok.me/"
-license: MIT
-version: "0.4.0"
-date-released: "2026-12-10"
+authors:
+  - family-names: "Cheung"
+    given-names: "Ngo"
+    affiliation: "Synapse Ledger / CGR-v2 Program"
 keywords:
   - TWAS
-  - transcriptome-wide association study
+  - statistical genetics
   - fine-mapping
-  - SuSiE
+  - SuSiE-RSS
+  - linkage disequilibrium
   - multi-omics
   - cross-ancestry genetics
-  - CAT(0) geometry
-  - operator-norm LD audit
+  - reproducible research

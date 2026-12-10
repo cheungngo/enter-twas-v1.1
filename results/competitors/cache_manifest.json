@@ -1,14 +1,14 @@
 {
   "gate": "Gate B: Semi-Empirical Competitor Benchmarks",
-  "package_version": "0.4.0",
+  "package_version": "1.0.0",
   "files": {
     "gateB_competitors.json": {
-      "sha256": "3c2018e53a16f9a5929cb5592962f4448e5033afc66bad7f48ea389736970f45",
-      "bytes": 5078
+      "sha256": "f4970794c84aa9376e1317df967ea20030d8e6941419998ca64e184a350747d8",
+      "bytes": 5181
     },
     "gateB_competitors_table.csv": {
-      "sha256": "4b11fab769c9b1fb4450c8b6495e8970c55678dbbdf5237cdc907170503a9dfd",
-      "bytes": 1339
+      "sha256": "63dade924919f58554f375e7c4ff1493ddeefaafb97ba9a66967a2390719678c",
+      "bytes": 1346
     }
   }
 }
