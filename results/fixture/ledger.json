@@ -1,0 +1,162 @@
+{
+  "schema": "enter_twas.dual_ledger.v3",
+  "study_name": "Enter-TWAS",
+  "bar_increment": 0,
+  "generated_utc": "2026-12-10T14:04:08.763691+00:00",
+  "stage_manifest": {
+    "Stage1_Weights": "SKIPPED_PRECOMPUTED_WEIGHTS_IN_BLOCKS",
+    "Stage2_LD_Audit": "EXECUTED_WITHIN_SURVIVING_BLOCKS",
+    "Stage3_Cascade": "EXECUTED_POST_FINEMAP_AUDIT",
+    "Stage4_Screen_SuSiE": "EXECUTED",
+    "Stage5_CAT0_RunLevel": "SKIPPED_NO_PROFILES",
+    "Stage6_DualLedger": "EXECUTED"
+  },
+  "summary": {
+    "total_records": 4,
+    "tier_h1": 3,
+    "tier_h2": 1,
+    "tier_h3": 0,
+    "records_with_orthogonal_h3_evidence": 0
+  },
+  "records": [
+    {
+      "block_id": "FIX_BLK1_ACTIVE",
+      "gene_id": "GENE_CAUSAL",
+      "fit_status": "FITTED",
+      "tier": "H2",
+      "h2_route": "JOINT_FINEMAP_H2",
+      "gate_statuses": {
+        "finemap": "PASS",
+        "f_stat": "PASS",
+        "pip": "PASS",
+        "coloc_pph4": "PASS",
+        "ld_audit": "PASS",
+        "cone_audit": "PASS",
+        "ancestry_cat0": "NOT_EVALUATED"
+      },
+      "twas_z": 7.9383131701443554,
+      "selective_fdr_pass": true,
+      "pip": 0.9966938514518925,
+      "f_stat": 28.0,
+      "pp_h4": 0.94,
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "locus_kappa_anc": null,
+      "h3_clinical": [],
+      "notes": [
+        "Met prespecified H2 evidence criteria (H3 clinical remains orthogonal; BAR_INCREMENT=0)"
+      ]
+    },
+    {
+      "block_id": "FIX_BLK1_ACTIVE",
+      "gene_id": "GENE_FLIP",
+      "fit_status": "FITTED",
+      "tier": "H1",
+      "h2_route": null,
+      "gate_statuses": {
+        "finemap": "PASS",
+        "f_stat": "PASS",
+        "pip": "FAIL",
+        "coloc_pph4": "PASS",
+        "ld_audit": "PASS",
+        "cone_audit": "FAIL",
+        "ancestry_cat0": "NOT_EVALUATED"
+      },
+      "twas_z": 2.815802091867461,
+      "selective_fdr_pass": true,
+      "pip": 0.11252581629966629,
+      "f_stat": 22.0,
+      "pp_h4": 0.91,
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": true,
+      "locus_kappa_anc": null,
+      "h3_clinical": [],
+      "notes": [
+        "PIP=0.113 < 0.8",
+        "Blocked by Pos-Split-A cone discordance"
+      ]
+    },
+    {
+      "block_id": "FIX_BLK2_NULL",
+      "gene_id": "GENE_SCREENED_OUT",
+      "fit_status": "SCREENED_OUT",
+      "tier": "H1",
+      "h2_route": "EXTERNAL_COLOC_ONLY_UNFITTED",
+      "gate_statuses": {
+        "finemap": "NOT_EVALUATED",
+        "f_stat": "PASS",
+        "pip": "NOT_EVALUATED",
+        "coloc_pph4": "PASS",
+        "ld_audit": "NOT_EVALUATED",
+        "cone_audit": "NOT_EVALUATED",
+        "ancestry_cat0": "NOT_EVALUATED"
+      },
+      "twas_z": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+      },
+      "selective_fdr_pass": null,
+      "pip": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+      },
+      "f_stat": 25.0,
+      "pp_h4": 0.96,
+      "ld_epsilon_op": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL LD audit not run (screened out)"
+      },
+      "cone_discordance": false,
+      "locus_kappa_anc": null,
+      "h3_clinical": [],
+      "notes": [
+        "Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate)",
+        "External colocalization meets PP.H4 threshold, reported separately without fine-mapping H2 promotion."
+      ]
+    },
+    {
+      "block_id": "FIX_BLK2_NULL",
+      "gene_id": "GENE_MISSING_F",
+      "fit_status": "SCREENED_OUT",
+      "tier": "H1",
+      "h2_route": null,
+      "gate_statuses": {
+        "finemap": "NOT_EVALUATED",
+        "f_stat": "NOT_EVALUATED",
+        "pip": "NOT_EVALUATED",
+        "coloc_pph4": "NOT_EVALUATED",
+        "ld_audit": "NOT_EVALUATED",
+        "cone_audit": "NOT_EVALUATED",
+        "ancestry_cat0": "NOT_EVALUATED"
+      },
+      "twas_z": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+      },
+      "selective_fdr_pass": null,
+      "pip": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL screened out at Level 1"
+      },
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "no cis-eQTL instrument"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "coloc unavailable"
+      },
+      "ld_epsilon_op": {
+        "sentinel": "NOT_EVALUATED",
+        "detail": "Block FIX_BLK2_NULL LD audit not run (screened out)"
+      },
+      "cone_discordance": false,
+      "locus_kappa_anc": null,
+      "h3_clinical": [],
+      "notes": [
+        "F-stat missing (bot != 0.0)",
+        "Remains H1: fit_status=SCREENED_OUT (PIP/LD not evaluated; cannot clear joint H2 gate)"
+      ]
+    }
+  ]
+}

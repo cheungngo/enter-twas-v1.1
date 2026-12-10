@@ -1,27 +1,27 @@
-"""Core typestate primitives, biological cones, sentinel arrays, and H1/H2/H3 locks.
+"""Core typestate primitives, biological cones, sentinel arrays, and H1/H2/H3 runtime invariants.
 
 Implements Dual-Ledger-DM-Capacity-A, Dual-Ledger-Selector-Quarantine-A, En09-B,
-and Pos-Split-A cone typing. Standing evidentiary lock: BAR_INCREMENT = 0.
+and Pos-Split-A cone typing. Standing runtime invariant: BAR_INCREMENT = 0.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 import math
 import numpy as np
 
 
-BAR_INCREMENT: int = 0  # Standing typestate invariant: never inflate observational calls.
+BAR_INCREMENT: int = 0  # Standing runtime invariant: observational calls never auto-promote.
 
 
 class LedgerTier(str, Enum):
-    """Strict three-tier evidentiary typestate lattice (H1 / H2 / H3)."""
+    """Three-tier evidentiary rule lattice (H1 / H2 / H3)."""
 
     H1_ASSOCIATION = "H1"      # Screening, TWAS Z, MAGMA, STRING proximity, L1000 reversal
-    H2_CAUSAL_COLOC = "H2"     # Joint fine-mapped PIP / colocalized cis-eQTL SMR (F>=10, no flip)
-    H3_CLINICAL_SAFETY = "H3"  # NMA, FAERS pharmacovigilance, PK/manic-switch safety gates
+    H2_CAUSAL_COLOC = "H2"     # Prespecified H2 evidence criteria (F>=10, fitted PIP, LD & cone pass)
+    H3_CLINICAL_SAFETY = "H3"  # Orthogonal clinical / FAERS / NMA safety evidence
 
 
 class MissingReason(str, Enum):
@@ -33,6 +33,9 @@ class MissingReason(str, Enum):
     CONE_DISCORDANCE = "CONE_DISCORDANCE"
     ILL_CONDITIONED_LD = "ILL_CONDITIONED_LD"
     MISSING_ANCESTRY = "MISSING_ANCESTRY"
+    NOT_EVALUATED = "NOT_EVALUATED"
+    DEGENERATE_GEOMETRY = "DEGENERATE_GEOMETRY"
+    INVALID_INPUT = "INVALID_INPUT"
 
 
 @dataclass(frozen=True)
@@ -147,7 +150,9 @@ class SentinelArray:
         return float(np.sum(obs)), cov
 
     def to_numpy_strict(self) -> np.ndarray:
-        """Convert to float ndarray ONLY if coverage == 1.0; raises TypeError otherwise."""
+        """Convert to float ndarray ONLY if all entries are observed; empty returns empty ndarray."""
+        if not self._items:
+            return np.array([], dtype=float)
         if self.coverage < 1.0:
             missing_idx = [i for i, x in enumerate(self._items) if isinstance(x, MissingSentinel)]
             raise TypeError(
@@ -193,13 +198,20 @@ class TypedEffect:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     @property
-    def zscore(self) -> MaybeFloat:
+    def is_valid(self) -> bool:
+        """Shared validity rule: finite beta and strictly positive finite SE."""
         if is_missing(self.beta) or is_missing(self.se):
-            return MissingSentinel(MissingReason.MISSING_INSTRUMENT, f"{self.feature_id} missing beta/se")
-        se_f = float(self.se)  # type: ignore[arg-type]
-        if se_f <= 0.0:
-            return MissingSentinel(MissingReason.MISSING_INSTRUMENT, f"{self.feature_id} non-positive SE")
-        return float(self.beta) / se_f  # type: ignore[arg-type]
+            return False
+        return float(self.se) > 0.0  # type: ignore[arg-type]
+
+    @property
+    def zscore(self) -> MaybeFloat:
+        if not self.is_valid:
+            return MissingSentinel(
+                MissingReason.MISSING_INSTRUMENT,
+                f"{self.feature_id} missing beta or non-positive SE",
+            )
+        return float(self.beta) / float(self.se)  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True)

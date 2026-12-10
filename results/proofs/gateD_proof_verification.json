@@ -1,7 +1,9 @@
 {
+  "package_version": "0.4.0",
   "seed": 2026,
   "proofs": {
     "thm1_operator_norm_ld_bound": {
+      "verification_type": "Analytical proof + SymPy identity + 500-matrix numerical check",
       "symbolic_neumann_sum": "-eps/(eps - 1)",
       "numerical_trials": 500,
       "violations": 0,
@@ -9,23 +11,26 @@
       "verified": true
     },
     "thm2_paving_condition_monotonicity": {
+      "verification_type": "Analytical proof + SymPy derivative + 2000-realization numerical check",
       "symbolic_derivative": "-(lmax - lmin)/(lmin*rho - lmin - rho)**2",
       "numerical_trials": 2000,
       "violations": 0,
       "verified": true
     },
-    "thm3_tower_cut_selective_fdr": {
+    "prop3_bb_selective_avg_fdp_valid_pvals": {
+      "verification_type": "Symbolic BB scaling + 2000-trial MC (applies to valid p-values, not SuSiE PIPs)",
       "symbolic_bb_bound": "alpha2",
       "mc_trials": 2000,
       "target_alpha2": 0.05,
-      "empirical_selective_fdr": 0.0075,
+      "empirical_avg_within_block_fdp": 0.00189,
       "verified": true
     },
-    "thm4_cat0_cn_inequality": {
+    "thm4_cat0_orthant_cone_cn_inequality": {
+      "verification_type": "Analytical CN inequality (non-strict <=) + x=y equality counterexample + 500-triple numerical check",
       "symbolic_flat_residual": "0",
+      "x_equals_y_origin_crossing_residual": 0.0,
       "numerical_trials": 500,
       "violations": 0,
-      "strict_cone_contraction_frac": 1.0,
       "verified": true
     }
   }

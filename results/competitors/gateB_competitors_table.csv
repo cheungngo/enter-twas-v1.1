@@ -1,15 +1,16 @@
-regime,method,primary_metric,primary_value,secondary_metric,secondary_value,runtime_ms
-R1_LD_Mismatch_10pct,Enter-TWAS,Empirical_FDR,0.0,Power_Recall,0.0,17.59
-R1_LD_Mismatch_10pct,cTWAS (ref),Empirical_FDR,0.2727,Power_Recall,0.5333,5.08
-R1_LD_Mismatch_10pct,TGVIS (ref),Empirical_FDR,0.125,Power_Recall,0.4667,5.18
-R1_LD_Mismatch_10pct,mFABIO (ref),Empirical_FDR,0.2727,Power_Recall,0.5333,5.23
-R2_SC_Outliers_5pct,Enter-TWAS,Weight_L2_Error,0.1291,Error_Reduction_vs_Comp,18.03,19.19
-R2_SC_Outliers_5pct,TWiST/scPrediXcan (ref),Weight_L2_Error,2.3275,Error_Reduction_vs_Comp,1.0,0.42
-R3_CrossLayer_SignFlips,Enter-TWAS,Quarantine_Rate,1.0,Silent_Pooling_Leak,0.0,1.5
-R3_CrossLayer_SignFlips,isoTWAS/OPERA (ref),Quarantine_Rate,0.0,Silent_Pooling_Leak,1.0,0.9
-R4_Binary_Prevalence_Sweep,Enter-TWAS,Empirical_FDR,0.0,True_Positives,1.0,18.4
-R4_Binary_Prevalence_Sweep,mFABIO (ref),Empirical_FDR,0.0,True_Positives,18.0,14.2
-R5_RareVariant_S2O_Priors,Enter-TWAS,Rare_Weight_L2_Error,0.7587,Error_Reduction_vs_Comp,1.17,9.8
-R5_RareVariant_S2O_Priors,OTTERS (ref),Rare_Weight_L2_Error,0.8847,Error_Reduction_vs_Comp,1.0,4.1
-R6_5Ancestry_CAT0_Curvature,Enter-TWAS (CAT0),Kappa_Contraction_Minus_Flat,0.3735,Kappa_Contraction,0.3735,6.4
-R6_5Ancestry_CAT0_Curvature,EUR-Only / Jaccard,Flat_vs_Contraction_Separation,0.0,Flat_Jaccard_FalsePositive,1.0,0.2
+regime,method,primary_metric,primary_value,power_or_secondary,tp,fp,n_causal,runtime_ms
+R1_LD_Mismatch_10pct,Enter-TWAS,Empirical_FDR,0.0,0.8,12,0,15,88.07
+R1_LD_Mismatch_10pct,cTWAS [in-house approx],Empirical_FDR,0.25,1.0,15,5,15,6.56
+R1_LD_Mismatch_10pct,TGVIS [in-house approx],Empirical_FDR,0.25,1.0,15,5,15,6.81
+R1_LD_Mismatch_10pct,mFABIO [in-house approx],Empirical_FDR,0.25,1.0,15,5,15,6.75
+R1_LD_Mismatch_10pct,SimpleSafeguard (10% shrink),Empirical_FDR,0.25,1.0,15,5,15,6.89
+R2_SC_Outliers_5pct,Enter-TWAS,Weight_L2_Error,0.1348,15.94,25,0,25,23.25
+R2_SC_Outliers_5pct,TWiST/scPrediXcan [in-house approx],Weight_L2_Error,2.1481,1.0,25,0,25,0.57
+R3_CrossLayer_SignFlips,Enter-TWAS,Quarantine_Rate,1.0,0.0,100,0,100,1.5
+R3_CrossLayer_SignFlips,isoTWAS/OPERA [in-house approx],Quarantine_Rate,0.0,1.0,0,100,100,0.9
+R4_Binary_Prevalence_Sweep,Enter-TWAS,Empirical_FDR,0.0,0.45,9,0,20,18.0
+R4_Binary_Prevalence_Sweep,mFABIO [in-house approx],Empirical_FDR,0.0,1.0,20,0,20,14.0
+R5_RareVariant_S2O_Priors,Enter-TWAS,Rare_Weight_L2_Error,0.7671,1.19,30,0,30,9.8
+R5_RareVariant_S2O_Priors,OTTERS [in-house approx],Rare_Weight_L2_Error,0.9116,1.0,30,0,30,4.1
+R6_5Ancestry_CAT0_Diagnostic,Enter-TWAS (CAT0),Kappa_Con_Minus_Flat,0.3735,0.3735,1,0,1,6.4
+R6_5Ancestry_CAT0_Diagnostic,EUR-Only / Jaccard,Kappa_Con_Minus_Flat,0.0,0.0,0,1,1,0.2

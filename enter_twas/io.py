@@ -1,8 +1,8 @@
-"""Real-world genomics I/O adapters for Enter-TWAS (GWAS, xQTL, S2O priors, LD, CGR-v2).
+"""Real-world genomics I/O adapters for Enter-TWAS (GWAS, xQTL, S2O priors, LD).
 
-Supports tabular TSV/CSV/Parquet summary statistics (GWAS, OTTERS/EXPRESSO/SAIGE-QTL,
-Borzoi/AlphaGenome S2O variant scores) and LD matrices (.npy/.npz/.tsv.gz), with
-strict allele harmonization and explicit MissingSentinel handling (bot != 0.0).
+Supports tabular TSV/CSV/Parquet summary statistics and LD matrices with strict
+strand-safe allele harmonization, explicit opt-in for ID-only matching, duplicate
+variant rejection, and explicit MissingSentinel handling (bot != 0.0).
 """
 
 from __future__ import annotations
@@ -36,8 +36,14 @@ def _read_table(path: str | Path) -> pd.DataFrame:
     return pd.read_csv(p, sep=sep, low_memory=False)
 
 
-def load_gwas_sumstats(path: str | Path) -> pd.DataFrame:
-    """Load GWAS summary statistics and compute Z-scores if only BETA/SE are present."""
+def load_gwas_sumstats(path: str | Path, deduplicate: str = "error") -> pd.DataFrame:
+    """Load GWAS summary statistics and compute Z-scores if only BETA/SE are present.
+
+    Parameters
+    ----------
+    deduplicate : {'error', 'first'}
+        Default 'error' rejects duplicate SNP keys so conflicting rows are never silently dropped.
+    """
     df = _read_table(path).copy()
     snp_col = _pick_col(df, ["SNP", "RSID", "VARIANT_ID", "ID"])
     a1_col = _pick_col(df, ["A1", "EFFECT_ALLELE", "ALT"], required=False)
@@ -55,28 +61,48 @@ def load_gwas_sumstats(path: str | Path) -> pd.DataFrame:
         out["Z"] = pd.to_numeric(df[z_col], errors="coerce")
     elif beta_col and se_col:
         beta = pd.to_numeric(df[beta_col], errors="coerce")
-        se = pd.to_numeric(df[se_col], errors="coerce").replace(0.0, np.nan)
+        se = pd.to_numeric(df[se_col], errors="coerce")
+        se = se.where(se > 0.0, np.nan)
         out["Z"] = beta / se
     else:
         raise ValueError("GWAS table must include Z or both BETA and SE columns.")
-    return out.dropna(subset=["SNP", "Z"]).drop_duplicates("SNP")
+
+    out = out.dropna(subset=["SNP", "Z"])
+    if out["SNP"].duplicated().any():
+        if deduplicate == "error":
+            dups = out.loc[out["SNP"].duplicated(), "SNP"].unique()[:5].tolist()
+            raise ValueError(f"Duplicate SNP keys in GWAS sumstats (e.g. {dups}); resolve or set deduplicate='first'.")
+        if deduplicate == "first":
+            out = out.drop_duplicates("SNP", keep="first")
+        else:
+            raise ValueError(f"Invalid deduplicate policy: {deduplicate!r}")
+    return out
 
 
 def harmonize_alleles(
     ref_snps: pd.DataFrame,
     query_df: pd.DataFrame,
     value_col: str = "Z",
+    allow_id_only: bool = False,
 ) -> Tuple[List[object], Dict[str, int]]:
-    """Harmonize query summary stats to reference SNP order & alleles (drop strand-ambiguous).
+    """Harmonize query summary stats to reference SNP order & alleles (drop palindromic A/T, C/G).
 
-    Returns (aligned_values_with_MissingSentinel, stats_dict). Unmatched or palindromic
-    SNPs become MissingSentinel(MISSING_INSTRUMENT) rather than 0.0.
+    Requires A1/A2 columns in both tables unless allow_id_only=True is explicitly set.
+    Rejects duplicate SNP keys in query_df.
     """
+    if query_df["SNP"].duplicated().any():
+        raise ValueError("query_df contains duplicate SNP identifiers; resolve before harmonization.")
+    has_alleles = {"A1", "A2"}.issubset(ref_snps.columns) and {"A1", "A2"}.issubset(query_df.columns)
+    if not has_alleles and not allow_id_only:
+        raise ValueError(
+            "Both ref_snps and query_df must contain A1/A2 allele columns for strand-safe harmonization "
+            "(pass allow_id_only=True to explicitly opt into ID-only matching)."
+        )
+
     q_map = query_df.set_index("SNP")
     aligned: List[object] = []
-    stats = {"matched": 0, "flipped": 0, "ambiguous_dropped": 0, "missing": 0}
+    stats = {"matched": 0, "flipped": 0, "ambiguous_dropped": 0, "missing": 0, "mode": "strand_safe" if has_alleles else "id_only"}
 
-    has_alleles = {"A1", "A2"}.issubset(ref_snps.columns) and {"A1", "A2"}.issubset(query_df.columns)
     for row in ref_snps.itertuples(index=False):
         snp = str(getattr(row, "SNP"))
         if snp not in q_map.index:
@@ -97,7 +123,6 @@ def harmonize_alleles(
 
         ra1, ra2 = str(getattr(row, "A1")).upper(), str(getattr(row, "A2")).upper()
         qa1, qa2 = str(q_row["A1"]).upper(), str(q_row["A2"]).upper()
-        # Palindromic A/T or C/G check
         if {ra1, ra2} in ({"A", "T"}, {"C", "G"}):
             aligned.append(MissingSentinel(MissingReason.MISSING_INSTRUMENT, f"{snp} palindromic"))
             stats["ambiguous_dropped"] += 1
@@ -139,8 +164,11 @@ def load_s2o_priors(
     return out
 
 
-def load_ld_matrix(path: str | Path) -> np.ndarray:
-    """Load a square LD correlation matrix from .npy, .npz, or whitespace/tab text."""
+def load_ld_matrix(
+    path: str | Path,
+    expected_snps: Optional[Sequence[str]] = None,
+) -> np.ndarray:
+    """Load a finite square LD correlation matrix and optionally verify dimension against expected_snps."""
     p = Path(path)
     if p.suffix.lower() == ".npy":
         mat = np.load(p)
@@ -152,4 +180,8 @@ def load_ld_matrix(path: str | Path) -> np.ndarray:
     mat = np.asarray(mat, dtype=float)
     if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
         raise ValueError(f"Expected square LD matrix, got shape {mat.shape}")
+    if not np.all(np.isfinite(mat)):
+        raise ValueError("LD matrix contains non-finite values.")
+    if expected_snps is not None and mat.shape[0] != len(expected_snps):
+        raise ValueError(f"LD matrix dimension {mat.shape[0]} != len(expected_snps)={len(expected_snps)}.")
     return 0.5 * (mat + mat.T)

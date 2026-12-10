@@ -1,8 +1,14 @@
-"""End-to-end 6-stage EnterTWASPipeline orchestrator."""
+"""End-to-end EnterTWASPipeline orchestrator over prepared LD blocks and weights.
+
+Explicitly records a stage_manifest showing which stages executed vs. skipped
+(e.g., Stage 1 weights precomputed externally vs. fitted, Stage 2 LD audit inside
+surviving blocks, Stage 3 cascade post-finemapping audit, Stage 5 run-level vs.
+locus-level CAT(0) diagnostic).
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 import numpy as np
 
@@ -11,7 +17,7 @@ from .cat0 import CAT0AncestryCurvature, CAT0CurvatureResult
 from .finemap import BlockFineMapResult, LDBlockInput, TowerCutJointSuSiE
 from .ld_audit import FramePerturbLDMonitor
 from .ledger import DualLedgerExporter, LedgerRecord
-from .types import H3ClinicalEvidence, MissingReason, MissingSentinel, TypedEffect
+from .types import H3ClinicalEvidence, MissingReason, MissingSentinel, TypedEffect, is_missing
 from .weights import HuberVoronoiWeightFitter
 
 
@@ -24,11 +30,12 @@ class PipelineOutput:
     cat0_result: Optional[CAT0CurvatureResult]
     ledger_records: List[LedgerRecord]
     deviations: List[str]
+    stage_manifest: Dict[str, str] = field(default_factory=dict)
     exported_files: Optional[Dict[str, str]] = None
 
 
 class EnterTWASPipeline:
-    """Orchestrates Stages 1-6 of Enter-TWAS with strict BAR_INCREMENT = 0 enforcement."""
+    """Orchestrates Stages 2-6 over prepared weights & LD blocks under BAR_INCREMENT = 0."""
 
     def __init__(
         self,
@@ -54,6 +61,7 @@ class EnterTWASPipeline:
         gene_layer_effects: Optional[Dict[str, Dict[str, TypedEffect]]] = None,
         gene_h3_clinical: Optional[Dict[str, Sequence[H3ClinicalEvidence]]] = None,
         ancestry_profiles: Optional[Dict[str, np.ndarray]] = None,
+        locus_ancestry_profiles: Optional[Dict[str, Dict[str, np.ndarray]]] = None,
         output_dir: Optional[str] = None,
         cache_paths: Sequence[str] = (),
         study_name: str = "Enter-TWAS",
@@ -63,42 +71,57 @@ class EnterTWASPipeline:
         pph4_map = gene_pph4 or {}
         layer_map = gene_layer_effects or {}
         h3_map = gene_h3_clinical or {}
+        locus_anc_map = locus_ancestry_profiles or {}
         deviations: List[str] = []
 
-        # Stage 4 (internally invokes Stage 2 LD perturbation audit)
+        stage_manifest: Dict[str, str] = {
+            "Stage1_Weights": "SKIPPED_PRECOMPUTED_WEIGHTS_IN_BLOCKS",
+            "Stage2_LD_Audit": "EXECUTED_WITHIN_SURVIVING_BLOCKS",
+            "Stage3_Cascade": "EXECUTED_POST_FINEMAP_AUDIT" if layer_map else "SKIPPED_NO_LAYER_EFFECTS",
+            "Stage4_Screen_SuSiE": "EXECUTED" if blocks else "SKIPPED_EMPTY_BLOCKS",
+            "Stage5_CAT0_RunLevel": "SKIPPED_NO_PROFILES",
+            "Stage6_DualLedger": "EXECUTED",
+        }
+
         block_results = self.finemapper.run_genome_wide(blocks)
         n_survived = sum(1 for r in block_results if r.survived_tower_cut)
         deviations.append(
-            f"Tower-Cut screened {len(blocks)} LD blocks -> {n_survived} active blocks survived Level-1 gate."
+            f"Level-1 screen evaluated {len(blocks)} LD blocks -> {n_survived} active blocks fitted."
         )
 
-        # Stage 5: CAT(0) trans-ancestry curvature if multi-ancestry profiles provided
+        # Stage 5: Run-level CAT(0) diagnostic (kept separate from gene-level fields)
         cat0_res: Optional[CAT0CurvatureResult] = None
         if ancestry_profiles and len(ancestry_profiles) >= 2:
             cat0_res = self.cat0_engine.compute_kappa_anc(ancestry_profiles)
-            if cat0_res.is_eur_ld_flat:
+            stage_manifest["Stage5_CAT0_RunLevel"] = f"EXECUTED_STATUS_{cat0_res.status}"
+            if cat0_res.status == "OK" and cat0_res.is_eur_ld_flat:
                 deviations.append(
-                    f"CAT(0) audit flagged EUR-LD flatness (mean kappa_anc={cat0_res.kappa_anc_mean:.4f})."
+                    f"Run-level CAT(0) diagnostic flagged EUR-LD flatness (kappa_anc={cat0_res.kappa_anc_mean:.4f})."
                 )
+            elif cat0_res.status != "OK":
+                deviations.append(f"Run-level CAT(0) diagnostic not estimable (status={cat0_res.status}).")
 
-        # Stage 3 & Stage 6: Cascade cone audit (using true signed GReX Z) + Dual-Ledger classification
         cascade_results: Dict[str, CascadeResult] = {}
         ledger_records: List[LedgerRecord] = []
 
         for blk_res in block_results:
-            if blk_res.used_acat_fallback:
+            if blk_res.ld_variance_inflation_applied:
                 deviations.append(
-                    f"Block {blk_res.block_id}: LD eps_op={blk_res.ld_epsilon_op:.3f} triggered ACAT/shrinkage guard."
+                    f"Block {blk_res.block_id}: LD eps_op={blk_res.ld_epsilon_op:.3f} "
+                    f"({blk_res.ld_audit_mode}) triggered sigma_inf_sq variance inflation."
                 )
             for gene_id, pip in blk_res.gene_pips.items():
-                signed_z = float(blk_res.gene_zscores.get(gene_id, 0.0))
-                sel_pass = bool(blk_res.gene_selective_pass.get(gene_id, False))
+                signed_z = blk_res.gene_zscores.get(
+                    gene_id, MissingSentinel(MissingReason.NOT_EVALUATED, "Z not evaluated")
+                )
+                sel_pass = blk_res.gene_selective_pass.get(gene_id, None)
+                cone_evaluated = gene_id in layer_map
                 cone_disc = False
-                if gene_id in layer_map:
+                if cone_evaluated and not is_missing(signed_z):
                     c_res = self.cascade.pull_backward(
                         gene_id=gene_id,
                         layer_effects=layer_map[gene_id],
-                        trait_z=signed_z,
+                        trait_z=float(signed_z),  # type: ignore[arg-type]
                     )
                     cascade_results[gene_id] = c_res
                     cone_disc = c_res.cone_discordance
@@ -106,6 +129,14 @@ class EnterTWASPipeline:
                         deviations.append(
                             f"Gene {gene_id}: Pos-Split-A quarantined cross-cone discordance ({c_res.quarantined_pairs})."
                         )
+                elif cone_evaluated and is_missing(signed_z):
+                    cone_evaluated = False  # screened-out gene has no fitted trait_z
+
+                # Locus-specific kappa_anc ONLY if per-gene/locus profiles were explicitly provided
+                locus_kappa: Optional[float] = None
+                if gene_id in locus_anc_map and len(locus_anc_map[gene_id]) >= 3:
+                    l_cat = self.cat0_engine.compute_kappa_anc(locus_anc_map[gene_id], n_boot=0)
+                    locus_kappa = l_cat.kappa_anc_mean
 
                 f_val = f_map.get(
                     gene_id,
@@ -117,12 +148,15 @@ class EnterTWASPipeline:
                 )
                 rec = self.exporter.classify_record(
                     gene_id=gene_id,
-                    pip=pip if blk_res.survived_tower_cut else 0.0,
+                    block_id=blk_res.block_id,
+                    fit_status=blk_res.status,
+                    pip=pip,
                     f_stat=f_val,
                     pp_h4=pph4_val,
                     ld_epsilon_op=blk_res.ld_epsilon_op,
                     cone_discordance=cone_disc,
-                    kappa_anc=(cat0_res.kappa_anc_mean if cat0_res is not None else None),
+                    cone_evaluated=cone_evaluated,
+                    kappa_anc=locus_kappa,
                     twas_z=signed_z,
                     selective_fdr_pass=sel_pass,
                     h3_clinical=h3_map.get(gene_id),
@@ -137,6 +171,7 @@ class EnterTWASPipeline:
                 cache_paths=cache_paths,
                 deviations=deviations,
                 study_name=study_name,
+                stage_manifest=stage_manifest,
             )
 
         return PipelineOutput(
@@ -145,5 +180,6 @@ class EnterTWASPipeline:
             cat0_result=cat0_res,
             ledger_records=ledger_records,
             deviations=deviations,
+            stage_manifest=stage_manifest,
             exported_files=exported,
         )

@@ -1,0 +1,45 @@
+{
+  "package_version": "0.4.0",
+  "harmonization": {
+    "n_input": 10,
+    "matched": 7,
+    "flipped": 1,
+    "ambiguous_dropped": 2,
+    "missing": 0,
+    "mode": "strand_safe"
+  },
+  "gene_outcomes": {
+    "GENE_CAUSAL": {
+      "fit_status": "FITTED",
+      "tier": "H2",
+      "h2_route": "JOINT_FINEMAP_H2",
+      "cone_discordance": false
+    },
+    "GENE_FLIP": {
+      "fit_status": "FITTED",
+      "tier": "H1",
+      "h2_route": null,
+      "cone_discordance": true
+    },
+    "GENE_SCREENED_OUT": {
+      "fit_status": "SCREENED_OUT",
+      "tier": "H1",
+      "h2_route": "EXTERNAL_COLOC_ONLY_UNFITTED",
+      "cone_discordance": false
+    },
+    "GENE_MISSING_F": {
+      "fit_status": "SCREENED_OUT",
+      "tier": "H1",
+      "h2_route": null,
+      "cone_discordance": false
+    }
+  },
+  "stage_manifest": {
+    "Stage1_Weights": "SKIPPED_PRECOMPUTED_WEIGHTS_IN_BLOCKS",
+    "Stage2_LD_Audit": "EXECUTED_WITHIN_SURVIVING_BLOCKS",
+    "Stage3_Cascade": "EXECUTED_POST_FINEMAP_AUDIT",
+    "Stage4_Screen_SuSiE": "EXECUTED",
+    "Stage5_CAT0_RunLevel": "SKIPPED_NO_PROFILES",
+    "Stage6_DualLedger": "EXECUTED"
+  }
+}

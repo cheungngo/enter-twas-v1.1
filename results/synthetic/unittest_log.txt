@@ -1,21 +1,35 @@
-test_01_standing_bar_increment_and_missing_sentinel (test_enter_twas.TestEnterTWASv020.test_01_standing_bar_increment_and_missing_sentinel) ... ok
-test_02_sentinel_array_blocks_silent_zero_imputation (test_enter_twas.TestEnterTWASv020.test_02_sentinel_array_blocks_silent_zero_imputation) ... ok
-test_03_stage1_huber_voronoi_individual_and_spatial_weights (test_enter_twas.TestEnterTWASv020.test_03_stage1_huber_voronoi_individual_and_spatial_weights) ... ok
-test_04_stage1_summary_fista_with_missing_snps_and_l1000 (test_enter_twas.TestEnterTWASv020.test_04_stage1_summary_fista_with_missing_snps_and_l1000) ... ok
-test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm (test_enter_twas.TestEnterTWASv020.test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm) ... ok
-test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine (test_enter_twas.TestEnterTWASv020.test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine) ... ok
-test_07_stage4_tower_cut_joint_susie_and_credible_sets (test_enter_twas.TestEnterTWASv020.test_07_stage4_tower_cut_joint_susie_and_credible_sets) ... ok
-test_08_stage5_cat0_flatness_contraction_and_trajectory (test_enter_twas.TestEnterTWASv020.test_08_stage5_cat0_flatness_contraction_and_trajectory) ... ok
-test_09_io_loaders_and_allele_harmonization (test_enter_twas.TestEnterTWASv020.test_09_io_loaders_and_allele_harmonization) ... ok
-test_10_end_to_end_pipeline_and_cli_demo_exports (test_enter_twas.TestEnterTWASv020.test_10_end_to_end_pipeline_and_cli_demo_exports) ... ok
+test_01_standing_bar_increment_and_missing_sentinel (test_enter_twas.TestEnterTWASv040.test_01_standing_bar_increment_and_missing_sentinel) ... ok
+test_02_sentinel_array_blocks_silent_zero_imputation (test_enter_twas.TestEnterTWASv040.test_02_sentinel_array_blocks_silent_zero_imputation) ... ok
+test_03_stage1_huber_voronoi_individual_and_spatial_weights (test_enter_twas.TestEnterTWASv040.test_03_stage1_huber_voronoi_individual_and_spatial_weights) ... ok
+test_04_stage1_summary_fista_with_missing_snps_and_l1000 (test_enter_twas.TestEnterTWASv040.test_04_stage1_summary_fista_with_missing_snps_and_l1000) ... ok
+test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm (test_enter_twas.TestEnterTWASv040.test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm) ... ok
+test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine (test_enter_twas.TestEnterTWASv040.test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine) ... ok
+test_07_stage4_tower_cut_joint_susie_and_credible_sets (test_enter_twas.TestEnterTWASv040.test_07_stage4_tower_cut_joint_susie_and_credible_sets) ... ok
+test_08_stage5_cat0_flatness_contraction_and_trajectory (test_enter_twas.TestEnterTWASv040.test_08_stage5_cat0_flatness_contraction_and_trajectory) ... ok
+test_09_io_loaders_and_allele_harmonization (test_enter_twas.TestEnterTWASv040.test_09_io_loaders_and_allele_harmonization) ... ok
+test_10_end_to_end_pipeline_and_exports (test_enter_twas.TestEnterTWASv040.test_10_end_to_end_pipeline_and_exports) ... ok
+test_11_screened_out_gene_with_high_f_and_pph4_blocked_from_h2 (test_enter_twas.TestEnterTWASv040.test_11_screened_out_gene_with_high_f_and_pph4_blocked_from_h2)
+P0 Regression: Screened-out gene with F=20 & PP.H4=0.94 MUST NOT receive H2. ... ok
+test_12_cat0_identical_profiles_never_return_kappa_one (test_enter_twas.TestEnterTWASv040.test_12_cat0_identical_profiles_never_return_kappa_one)
+P0 Regression: Three identical profiles must return DEGENERATE_IDENTICAL, kappa=None (never 1.0). ... ok
+test_13_cat0_two_profiles_insufficient (test_enter_twas.TestEnterTWASv040.test_13_cat0_two_profiles_insufficient)
+P0 Regression: Two profiles have no non-reference pair -> INSUFFICIENT_PROFILES. ... ok
+test_14_cat0_x_equals_y_origin_crossing_equality_counterexample (test_enter_twas.TestEnterTWASv040.test_14_cat0_x_equals_y_origin_crossing_equality_counterexample)
+P0 Mathematical Regression: x=y with y, z in opposite orthants gives CN equality (kappa=0). ... ok
+test_15_cat0_nonnegative_pips_flat_and_geodesic_interpolation_exact (test_enter_twas.TestEnterTWASv040.test_15_cat0_nonnegative_pips_flat_and_geodesic_interpolation_exact)
+P0 Regression: Nonnegative PIPs stay in one orthant (flat); geodesic interpolation has exact distance. ... ok
+test_16_empty_sentinel_array_and_missingness_survives_serialization (test_enter_twas.TestEnterTWASv040.test_16_empty_sentinel_array_and_missingness_survives_serialization)
+P1 Regression: Empty SentinelArray.to_numpy_strict works; strict allow_nan=False JSON preserves sentinels. ... ok
+test_17_nonpositive_se_rejected_consistently_in_cascade (test_enter_twas.TestEnterTWASv040.test_17_nonpositive_se_rejected_consistently_in_cascade)
+P1 Regression: Zero/negative SE is rejected identically in pooling and backward cascade. ... ok
+test_18_allele_id_only_optin_and_duplicate_rejection (test_enter_twas.TestEnterTWASv040.test_18_allele_id_only_optin_and_duplicate_rejection)
+P1 Regression: Missing alleles require explicit allow_id_only=True; duplicate SNPs raise. ... ok
+test_19_singular_ld_and_acat_validation (test_enter_twas.TestEnterTWASv040.test_19_singular_ld_and_acat_validation)
+P1 Regression: Singular LD handled cleanly; ACAT rejects invalid inputs. ... ok
+test_20_mixed_null_nonnull_blocks_and_duplicate_block_rejection (test_enter_twas.TestEnterTWASv040.test_20_mixed_null_nonnull_blocks_and_duplicate_block_rejection)
+P1 Regression: Mixed block with 1 causal + 3 null genes + 1 null block; duplicate blocks rejected. ... ok
 
 ----------------------------------------------------------------------
-Ran 10 tests in 0.051s
+Ran 20 tests in 0.045s
 
 OK
-[enter-twas demo] Audited 10 genes -> /tmp/tmpnmte4ns4
-  - ledger_json: /tmp/tmpnmte4ns4/ledger.json
-  - ledger_genes_csv: /tmp/tmpnmte4ns4/ledger_genes.csv
-  - cache_manifest_json: /tmp/tmpnmte4ns4/cache_manifest.json
-  - deviations_md: /tmp/tmpnmte4ns4/DEVIATIONS.md
-  - master_summary_txt: /tmp/tmpnmte4ns4/MASTER_summary.txt

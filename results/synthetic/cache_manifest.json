@@ -1,17 +1,18 @@
 {
   "gate": "Gate A: Software & Synthetic Freeze",
+  "package_version": "0.4.0",
   "files": {
     "gateA_synthetic_freeze.json": {
-      "sha256": "6d974c8d7895abd2f7985a56b6a824c0004ed1c28fb019d86c87d3ba2bfda358",
-      "bytes": 5958
+      "sha256": "9dd89c3f06b7c3a3d9a8984946b6773a9e4398b5104eebe7ae94df20a8f4b89a",
+      "bytes": 8668
     },
     "gateA_synthetic_per_seed.csv": {
-      "sha256": "bcc83b8950202d0e2dea4241d4a110923d289548fef13cb36239c993654f5dbe",
-      "bytes": 1228
+      "sha256": "06b21714950971b7d7b9060f319f16b4c784f78c8bb6d3833f9850fd953dd5c1",
+      "bytes": 1483
     },
     "gateA_synthetic_summary.csv": {
-      "sha256": "d5bc0de740d08e6794c0a40dcfe8bab8c2ab6dac4a4c7d26a1c2481e13265d28",
-      "bytes": 1134
+      "sha256": "f3a7086495a8a7a6092b29f882c7943e157fb5b103d00e0098a231b069ff52e8",
+      "bytes": 1549
     }
   }
 }

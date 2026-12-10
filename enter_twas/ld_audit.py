@@ -1,31 +1,34 @@
 """Stage 2: Operator-Norm LD Perturbation Audit, Correlated Stouffer & W+/- Split.
 
 Implements Enter-Frame-Perturb-A (covariance-frame perturbation bounds and
-automatic Cauchy-ACAT fallback), Oai300-Paving-Audit-A (spectral paving and
-Kriging null-Z LD mismatch diagnostics), and Enter-Coupled-Block-Split-A
-Lemma 3.2(c) (projection-free W+/- hub decoupling).
+automatic Cauchy-ACAT fallback for correlated Stouffer), Oai300-Paving-Audit-A
+(analytical spectral shrinkage and Kriging null-Z mismatch proxy), and
+Enter-Coupled-Block-Split-A (projection-free W+/- hub decoupling).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
+from typing import List, Optional
 import numpy as np
 from scipy.stats import cauchy, norm
 
 
 @dataclass
 class LDAuditResult:
-    """Operator-norm LD audit, spectral paving, and shrinkage certificate."""
+    """Operator-norm LD audit, analytical shrinkage, and provenance certificate."""
 
     ld_shrunk: np.ndarray
     shrinkage_rho: float
     epsilon_op: float
     condition_number: float
-    use_acat_fallback: bool
+    use_acat_fallback: bool  # True when LD triggers variance inflation / fallback
     relative_z_error_bound: float
-    paving_blocks: int = 1
+    paving_blocks: int = 1  # Diagnostic-only greedy partition count
     kriging_mismatch_score: float = 0.0
+    audit_mode: str = "PROXY_HEURISTIC"  # 'EMPIRICAL_COMPARATOR' or 'PROXY_HEURISTIC'
+    denominator_source: str = "floored_ld_ref_min_eig"
+    condition_number_pre_shrink: float = 1.0
 
 
 @dataclass
@@ -55,10 +58,34 @@ class WPlusMinusLeverageResult:
 
 
 def cauchy_acat(pvalues: np.ndarray, weights: Optional[np.ndarray] = None) -> float:
-    """Cauchy Combination Test (ACAT) calibrated under arbitrary correlation."""
-    p = np.clip(np.asarray(pvalues, dtype=float), 1e-15, 1.0 - 1e-15)
-    w = np.full_like(p, 1.0 / len(p)) if weights is None else np.asarray(weights, dtype=float)
-    w = w / max(float(np.sum(w)), 1e-12)
+    """Cauchy Combination Test (ACAT) with strict input validation.
+
+    Note: P-values are clipped to [1e-15, 1 - 1e-15] to prevent tangent overflow;
+    ACAT is asymptotically calibrated in the tail under arbitrary dependence, not
+    exact finite-sample calibrated for arbitrary moderate-p correlation structures.
+    """
+    p_raw = np.asarray(pvalues, dtype=float).reshape(-1)
+    if p_raw.size == 0:
+        raise ValueError("cauchy_acat requires a non-empty pvalues array.")
+    if not np.all(np.isfinite(p_raw)):
+        raise ValueError("cauchy_acat received non-finite p-values.")
+    if np.any((p_raw < 0.0) | (p_raw > 1.0)):
+        raise ValueError("cauchy_acat p-values must lie in [0, 1].")
+
+    if weights is None:
+        w = np.full_like(p_raw, 1.0 / len(p_raw))
+    else:
+        w = np.asarray(weights, dtype=float).reshape(-1)
+        if w.shape != p_raw.shape:
+            raise ValueError(f"cauchy_acat weights shape {w.shape} != pvalues shape {p_raw.shape}.")
+        if not np.all(np.isfinite(w)) or np.any(w < 0.0):
+            raise ValueError("cauchy_acat weights must be finite and nonnegative.")
+        w_sum = float(np.sum(w))
+        if w_sum <= 0.0:
+            raise ValueError("cauchy_acat total weight must be strictly positive.")
+        w = w / w_sum
+
+    p = np.clip(p_raw, 1e-15, 1.0 - 1e-15)
     t_stat = float(np.sum(w * np.tan((0.5 - p) * np.pi)))
     return float(np.clip(cauchy.sf(t_stat), 1e-300, 1.0))
 
@@ -78,26 +105,19 @@ class FramePerturbLDMonitor:
 
     @staticmethod
     def estimate_kriging_mismatch(z_gwas: np.ndarray, ld_ref: np.ndarray) -> float:
-        """DENTIST / Kriging-style spectral residual diagnostic from Z_GWAS vs R_ref.
-
-        Under matched LD (Z ~ N(0, R_ref)), the whitened residual z^T R_reg^{-1} z / p
-        is near 1.0; severe LD mismatch between GWAS and reference panel inflates the
-        high-frequency tail eigenmodes, producing a positive mismatch score.
-        """
+        """DENTIST / Kriging-style spectral tail residual proxy from Z_GWAS vs R_ref."""
         z = np.asarray(z_gwas, dtype=float).reshape(-1)
         p = len(z)
         if p < 3:
             return 0.0
         R = 0.5 * (np.asarray(ld_ref, dtype=float) + np.asarray(ld_ref, dtype=float).T)
         eigs, vecs = np.linalg.eigh(R)
-        # Inspect high-frequency tail modes (smallest 25% of positive eigenvalues)
         pos = eigs > 0.05
         if int(np.sum(pos)) < 2:
             return 0.0
         proj = (vecs[:, pos].T @ z) ** 2 / np.maximum(eigs[pos], 0.05)
         n_tail = max(1, int(np.sum(pos) * 0.25))
         tail_ratio = float(np.median(proj[:n_tail])) / 0.4549364
-        # Only excess tail inflation above 2.0 signals genuine LD/allele mismatch
         return float(max(0.0, (tail_ratio - 2.0) * 0.08))
 
     @staticmethod
@@ -105,7 +125,7 @@ class FramePerturbLDMonitor:
         ld_matrix: np.ndarray,
         max_subblock_kappa: float = 20.0,
     ) -> List[np.ndarray]:
-        """Oai300-Paving-Audit-A: partition indices into well-conditioned correlation blocks."""
+        """Diagnostic-only greedy spectral paving partition along genomic order."""
         R = 0.5 * (np.asarray(ld_matrix, dtype=float) + np.asarray(ld_matrix, dtype=float).T)
         p = R.shape[0]
         if p <= 2:
@@ -114,7 +134,6 @@ class FramePerturbLDMonitor:
         kappa = float(np.max(eigs)) / max(float(np.min(eigs)), 1e-12)
         if kappa <= max_subblock_kappa:
             return [np.arange(p)]
-        # Greedy spectral paving along genomic order when off-diagonal correlation drops
         blocks: List[np.ndarray] = []
         start = 0
         for i in range(1, p):
@@ -133,11 +152,21 @@ class FramePerturbLDMonitor:
         ld_null_emp: Optional[np.ndarray] = None,
         z_gwas_diag: Optional[np.ndarray] = None,
     ) -> LDAuditResult:
-        """Estimate LD mismatch epsilon_op and compute analytically shrunk LD matrix."""
+        """Estimate LD mismatch epsilon_op and compute analytically shrunk LD matrix.
+
+        Distinguishes explicitly between:
+          - EMPIRICAL_COMPARATOR: ld_null_emp supplied; denominator uses lambda_min(R_emp)
+            (floored at 1e-4 for singular/near-singular matrices), matching Theorem A.1.
+          - PROXY_HEURISTIC: target-cohort LD unavailable; uses negative-eigenvalue defect
+            plus Kriging tail residual proxy against lambda_min(R_ref).
+        """
         R_ref = 0.5 * (np.asarray(ld_ref, dtype=float) + np.asarray(ld_ref, dtype=float).T)
+        if R_ref.ndim != 2 or R_ref.shape[0] != R_ref.shape[1] or not np.all(np.isfinite(R_ref)):
+            raise ValueError("ld_ref must be a finite square 2D matrix.")
         p = R_ref.shape[0]
-        eigs = np.linalg.eigvalsh(R_ref)
-        lam_min = float(np.min(eigs))
+        eigs_ref = np.linalg.eigvalsh(R_ref)
+        lam_min_ref = float(np.min(eigs_ref))
+        kappa_pre = float(np.max(eigs_ref)) / max(lam_min_ref, 1e-12)
 
         kriging_score = 0.0
         if z_gwas_diag is not None:
@@ -145,22 +174,30 @@ class FramePerturbLDMonitor:
 
         if ld_null_emp is not None:
             R_emp = 0.5 * (np.asarray(ld_null_emp, dtype=float) + np.asarray(ld_null_emp, dtype=float).T)
+            if R_emp.shape != R_ref.shape or not np.all(np.isfinite(R_emp)):
+                raise ValueError("ld_null_emp must be a finite matrix matching ld_ref shape.")
             delta_op = float(np.linalg.norm(R_ref - R_emp, ord=2))
+            lam_min_emp = float(np.min(np.linalg.eigvalsh(R_emp)))
+            denom = max(lam_min_emp, 1e-4)
+            audit_mode = "EMPIRICAL_COMPARATOR"
+            denom_src = "lambda_min(R_emp)" if lam_min_emp >= 1e-4 else "floored_lambda_min(R_emp)_1e-4"
         else:
-            delta_op = max(0.0, -lam_min) + kriging_score + 1e-3
+            delta_op = max(0.0, -lam_min_ref) + kriging_score + 1e-3
+            denom = max(lam_min_ref, 1e-4)
+            audit_mode = "PROXY_HEURISTIC"
+            denom_src = "lambda_min(R_ref)" if lam_min_ref >= 1e-4 else "floored_lambda_min(R_ref)_1e-4"
 
-        denom = max(lam_min, 1e-4)
         eps_op = delta_op / denom
 
-        # Analytic shrinkage rho ensures positive definiteness and caps condition number
-        rho_pd = max(0.0, (-lam_min + 0.02) / (1.0 - lam_min + 1e-12))
+        # Analytic shrinkage rho ensures positive definiteness and reduces condition number
+        rho_pd = max(0.0, (-lam_min_ref + 0.02) / (1.0 - lam_min_ref + 1e-12))
         rho_eps = min(0.5, 0.5 * eps_op) if eps_op > 0.05 else 0.02
         rho = float(np.clip(max(rho_pd, rho_eps), 0.0, 0.65))
         R_shrunk = (1.0 - rho) * R_ref + rho * np.eye(p)
 
         eigs_s = np.linalg.eigvalsh(R_shrunk)
         kappa = float(np.max(eigs_s) / max(float(np.min(eigs_s)), 1e-12))
-        use_acat = (kappa > self.kappa_max) or (eps_op >= self.epsilon_max)
+        use_guard = (kappa > self.kappa_max) or (eps_op >= self.epsilon_max)
         rel_err = (eps_op / (2.0 * (1.0 - eps_op))) if eps_op < 1.0 else float("inf")
         paving_blocks = len(self.spectral_paving_partition(R_shrunk, self.kappa_max))
 
@@ -169,10 +206,13 @@ class FramePerturbLDMonitor:
             shrinkage_rho=rho,
             epsilon_op=eps_op,
             condition_number=kappa,
-            use_acat_fallback=use_acat,
+            use_acat_fallback=use_guard,
             relative_z_error_bound=rel_err,
             paving_blocks=paving_blocks,
             kriging_mismatch_score=kriging_score,
+            audit_mode=audit_mode,
+            denominator_source=denom_src,
+            condition_number_pre_shrink=kappa_pre,
         )
 
     def correlated_stouffer(

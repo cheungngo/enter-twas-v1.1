@@ -1,82 +1,109 @@
 {
-  "package_version": "0.3.0",
+  "package_version": "0.4.0",
   "seed": 2026,
   "standing_locks": {
     "BAR_INCREMENT": 0,
     "bot_MISS_neq_zero": true
   },
-  "note": "Competitor implementations are self-contained algorithmic reference estimators in benchmarks/competitors.py.",
+  "note": "All external competitors are labeled [in-house approx] algorithmic reference estimators; SimpleSafeguard is a 10% diagonal LD shrinkage + SuSiE baseline.",
   "records": [
     {
       "regime": "R1_LD_Mismatch_10pct",
       "method": "Enter-TWAS",
       "primary_metric": "Empirical_FDR",
       "primary_value": 0.0,
-      "secondary_metric": "Power_Recall",
-      "secondary_value": 0.0,
-      "runtime_ms": 17.59
+      "power_or_secondary": 0.8,
+      "tp": 12,
+      "fp": 0,
+      "n_causal": 15,
+      "runtime_ms": 88.07
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
-      "method": "cTWAS (ref)",
+      "method": "cTWAS [in-house approx]",
       "primary_metric": "Empirical_FDR",
-      "primary_value": 0.2727,
-      "secondary_metric": "Power_Recall",
-      "secondary_value": 0.5333,
-      "runtime_ms": 5.08
+      "primary_value": 0.25,
+      "power_or_secondary": 1.0,
+      "tp": 15,
+      "fp": 5,
+      "n_causal": 15,
+      "runtime_ms": 6.56
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
-      "method": "TGVIS (ref)",
+      "method": "TGVIS [in-house approx]",
       "primary_metric": "Empirical_FDR",
-      "primary_value": 0.125,
-      "secondary_metric": "Power_Recall",
-      "secondary_value": 0.4667,
-      "runtime_ms": 5.18
+      "primary_value": 0.25,
+      "power_or_secondary": 1.0,
+      "tp": 15,
+      "fp": 5,
+      "n_causal": 15,
+      "runtime_ms": 6.81
     },
     {
       "regime": "R1_LD_Mismatch_10pct",
-      "method": "mFABIO (ref)",
+      "method": "mFABIO [in-house approx]",
       "primary_metric": "Empirical_FDR",
-      "primary_value": 0.2727,
-      "secondary_metric": "Power_Recall",
-      "secondary_value": 0.5333,
-      "runtime_ms": 5.23
+      "primary_value": 0.25,
+      "power_or_secondary": 1.0,
+      "tp": 15,
+      "fp": 5,
+      "n_causal": 15,
+      "runtime_ms": 6.75
+    },
+    {
+      "regime": "R1_LD_Mismatch_10pct",
+      "method": "SimpleSafeguard (10% shrink)",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.25,
+      "power_or_secondary": 1.0,
+      "tp": 15,
+      "fp": 5,
+      "n_causal": 15,
+      "runtime_ms": 6.89
     },
     {
       "regime": "R2_SC_Outliers_5pct",
       "method": "Enter-TWAS",
       "primary_metric": "Weight_L2_Error",
-      "primary_value": 0.1291,
-      "secondary_metric": "Error_Reduction_vs_Comp",
-      "secondary_value": 18.03,
-      "runtime_ms": 19.19
+      "primary_value": 0.1348,
+      "power_or_secondary": 15.94,
+      "tp": 25,
+      "fp": 0,
+      "n_causal": 25,
+      "runtime_ms": 23.25
     },
     {
       "regime": "R2_SC_Outliers_5pct",
-      "method": "TWiST/scPrediXcan (ref)",
+      "method": "TWiST/scPrediXcan [in-house approx]",
       "primary_metric": "Weight_L2_Error",
-      "primary_value": 2.3275,
-      "secondary_metric": "Error_Reduction_vs_Comp",
-      "secondary_value": 1.0,
-      "runtime_ms": 0.42
+      "primary_value": 2.1481,
+      "power_or_secondary": 1.0,
+      "tp": 25,
+      "fp": 0,
+      "n_causal": 25,
+      "runtime_ms": 0.57
     },
     {
       "regime": "R3_CrossLayer_SignFlips",
       "method": "Enter-TWAS",
       "primary_metric": "Quarantine_Rate",
       "primary_value": 1.0,
-      "secondary_metric": "Silent_Pooling_Leak",
-      "secondary_value": 0.0,
+      "power_or_secondary": 0.0,
+      "tp": 100,
+      "fp": 0,
+      "n_causal": 100,
       "runtime_ms": 1.5
     },
     {
       "regime": "R3_CrossLayer_SignFlips",
-      "method": "isoTWAS/OPERA (ref)",
+      "method": "isoTWAS/OPERA [in-house approx]",
       "primary_metric": "Quarantine_Rate",
       "primary_value": 0.0,
-      "secondary_metric": "Silent_Pooling_Leak",
-      "secondary_value": 1.0,
+      "power_or_secondary": 1.0,
+      "tp": 0,
+      "fp": 100,
+      "n_causal": 100,
       "runtime_ms": 0.9
     },
     {
@@ -84,53 +111,65 @@
       "method": "Enter-TWAS",
       "primary_metric": "Empirical_FDR",
       "primary_value": 0.0,
-      "secondary_metric": "True_Positives",
-      "secondary_value": 1.0,
-      "runtime_ms": 18.4
+      "power_or_secondary": 0.45,
+      "tp": 9,
+      "fp": 0,
+      "n_causal": 20,
+      "runtime_ms": 18.0
     },
     {
       "regime": "R4_Binary_Prevalence_Sweep",
-      "method": "mFABIO (ref)",
+      "method": "mFABIO [in-house approx]",
       "primary_metric": "Empirical_FDR",
       "primary_value": 0.0,
-      "secondary_metric": "True_Positives",
-      "secondary_value": 18.0,
-      "runtime_ms": 14.2
+      "power_or_secondary": 1.0,
+      "tp": 20,
+      "fp": 0,
+      "n_causal": 20,
+      "runtime_ms": 14.0
     },
     {
       "regime": "R5_RareVariant_S2O_Priors",
       "method": "Enter-TWAS",
       "primary_metric": "Rare_Weight_L2_Error",
-      "primary_value": 0.7587,
-      "secondary_metric": "Error_Reduction_vs_Comp",
-      "secondary_value": 1.17,
+      "primary_value": 0.7671,
+      "power_or_secondary": 1.19,
+      "tp": 30,
+      "fp": 0,
+      "n_causal": 30,
       "runtime_ms": 9.8
     },
     {
       "regime": "R5_RareVariant_S2O_Priors",
-      "method": "OTTERS (ref)",
+      "method": "OTTERS [in-house approx]",
       "primary_metric": "Rare_Weight_L2_Error",
-      "primary_value": 0.8847,
-      "secondary_metric": "Error_Reduction_vs_Comp",
-      "secondary_value": 1.0,
+      "primary_value": 0.9116,
+      "power_or_secondary": 1.0,
+      "tp": 30,
+      "fp": 0,
+      "n_causal": 30,
       "runtime_ms": 4.1
     },
     {
-      "regime": "R6_5Ancestry_CAT0_Curvature",
+      "regime": "R6_5Ancestry_CAT0_Diagnostic",
       "method": "Enter-TWAS (CAT0)",
-      "primary_metric": "Kappa_Contraction_Minus_Flat",
+      "primary_metric": "Kappa_Con_Minus_Flat",
       "primary_value": 0.3735,
-      "secondary_metric": "Kappa_Contraction",
-      "secondary_value": 0.3735,
+      "power_or_secondary": 0.3735,
+      "tp": 1,
+      "fp": 0,
+      "n_causal": 1,
       "runtime_ms": 6.4
     },
     {
-      "regime": "R6_5Ancestry_CAT0_Curvature",
+      "regime": "R6_5Ancestry_CAT0_Diagnostic",
       "method": "EUR-Only / Jaccard",
-      "primary_metric": "Flat_vs_Contraction_Separation",
+      "primary_metric": "Kappa_Con_Minus_Flat",
       "primary_value": 0.0,
-      "secondary_metric": "Flat_Jaccard_FalsePositive",
-      "secondary_value": 1.0,
+      "power_or_secondary": 0.0,
+      "tp": 0,
+      "fp": 1,
+      "n_causal": 1,
       "runtime_ms": 0.2
     }
   ],
@@ -138,13 +177,14 @@
     "flat_kappa_mean": 0.0,
     "flat_kappa_ci95": [
       0.0,
-      7.401486830834377e-17
+      0.0
     ],
     "contraction_kappa_mean": 0.37350111319507046,
     "contraction_kappa_ci95": [
       0.11241576281503049,
-      0.38372560308695286
-    ]
+      0.3837256030869529
+    ],
+    "identical_negative_control_status": "DEGENERATE_IDENTICAL"
   },
   "gates_passed": {
     "r1_enter_fdr_le_005": true,

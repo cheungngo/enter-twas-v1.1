@@ -1,0 +1,311 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.92in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\emergencystretch=3em
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{teal}{HTML}{006D77}
+\definecolor{slate}{HTML}{4A5568}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=navy,
+    citecolor=teal,
+    urlcolor=teal,
+    pdftitle={Enter-TWAS v0.4.0: An Auditable, Zero-Imputation Multi-Omic TWAS Framework},
+    pdfauthor={Ngo Cheung}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\textcolor{slate}{Enter-TWAS v0.4.0 --- Methods Manuscript \& Supplementary Mathematical Note}}
+\fancyhead[R]{\footnotesize\textcolor{slate}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem*{remark}{Remark}
+\newtheorem*{example}{Example}
+
+\title{\textbf{\Large Enter-TWAS (\texttt{v0.4.0}): An Auditable, Zero-Imputation Multi-Omic TWAS Framework with Operator-Norm LD Auditing, Cross-Omic Polarity Quarantine, and CAT(0) Cross-Ancestry Diagnostics}}
+\author{Ngo Cheung \\ \small Synapse Ledger / CGR-v2 Program (\url{https://cgr-v2.grok.me/}) \\ \small Software Repository: \url{https://github.com/cheungngo/enter-twas} (MIT License, release \texttt{v0.4.0})}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Transcriptome-wide association studies (TWAS) are vulnerable to five compounding failure modes: heavy-tailed cis-eQTL outliers in single-cell or bulk reference panels, linkage disequilibrium (LD) mismatch between external reference matrices and GWAS summary statistics, directional sign-flipping across tissues or omic layers, uncalibrated multi-tissue meta-analysis, and silent \texttt{NaN}-to-zero coercions that conflate missing instruments with null evidence. We present \textbf{Enter-TWAS} (\texttt{v0.4.0}), an open-source, MIT-licensed Python framework engineered around two standing runtime invariants: zero silent imputation ($\perp_{\mathrm{MISS}} \neq 0.0$, enforced via typed \texttt{MissingSentinel} objects and strict \texttt{allow\_nan=False} JSON serialization) and strict evidence-tier separation (\texttt{BAR\_INCREMENT = 0}, separating observational \texttt{H1} associations, prespecified \texttt{H2} statistical fine-mapping criteria, and orthogonal \texttt{H3} clinical records). Enter-TWAS integrates six modular stages: (1) Huber--Voronoi outlier-resistant cis-weight estimation; (2) operator-norm LD mismatch auditing (distinguishing empirical-comparator vs.\ proxy-heuristic modes) with correlated multi-tissue calibration; (3) typed biological-cone cross-omic polarity quarantine; (4) two-stage LD-block screening (\texttt{min(p\_LiJi, p\_ACAT)}) followed by joint gene--SNP SuSiE-RSS fine-mapping with an explicit null-effect component; (5) an origin-glued orthant-cone CAT(0) geometric diagnostic for signed cross-ancestry profiles; and (6) SHA256-manifested auditable ledger exports. Across a 20-case unit and regression suite, a self-contained public end-to-end fixture, 5-seed synthetic stress tests (Gate A: 0/200 LD-mismatch ghost PIPs, 1-sided 95\% upper bound $\le 1.49\%$ assuming block independence; 13.6$\times$ lower outlier weight error; 0.0512 correlated 6-tissue null FPR; 0.000 empirical FDR and 1.000 empirical CS coverage on mixed null/non-null blocks), 6-regime in-house approximate comparator benchmarks with a 10\% diagonal LD-shrinkage safeguard baseline (Gate B), single and combined stage ablations (Gate D), and one completed frozen real-cohort pathway-set validation across 32 QC-passing psychiatric/ageing traits and 51 standardized ageing gene sets (\texttt{086S\_EnterTWAS\_v2}, Gate C), Enter-TWAS v0.4.0 provides a fully reconciled, reproducible, and epistemically auditable TWAS software platform.
+\end{abstract}
+
+\section{Introduction}
+Summary-statistic transcriptome-wide association studies (S-PrediXcan, FUSION, OTTERS, cTWAS, TGVIS, isoTWAS, mFABIO) have become standard tools for prioritizing disease-associated genes from genome-wide association studies (GWAS). In practice, however, deploying TWAS pipelines across multi-tissue, multi-omic, and multi-ancestry cohorts frequently breaks down due to subtle statistical and software-engineering failure modes:
+\begin{enumerate}
+    \item \textbf{LD reference mismatch:} Even modest off-diagonal sign or magnitude discrepancies between an external LD panel $R_{\mathrm{ref}}$ and the target GWAS LD $R_{\mathrm{emp}}$ can induce spurious high posterior inclusion probabilities (``ghost PIPs'') in summary-statistic fine-mapping.
+    \item \textbf{Heavy-tailed cis-expression outliers:} Single-cell and postmortem expression panels frequently exhibit 2--5\% extreme expression outliers that distort ordinary least squares (OLS) cis-eQTL weights.
+    \item \textbf{Correlated multi-tissue inflation:} Naive Stouffer aggregation across correlated brain regions inflates null false-positive rates (FPR) well above nominal $\alpha = 0.05$.
+    \item \textbf{Cross-omic polarity conflation:} Pooling discordant eQTL and pQTL (or brain vs.\ blood) effects across tissues or developmental stages masks biological sign flips rather than quarantining them.
+    \item \textbf{Silent missingness and evidence-tier leakage:} Coercing missing instruments, unmeasured omic layers, or screened-out blocks to \texttt{0.0} (or permitting screened-out genes to inherit \texttt{H2} promotion solely from external colocalization scores) compromises downstream auditability.
+\end{enumerate}
+
+Enter-TWAS (\texttt{v0.4.0}) addresses these five failure modes within a single, version-reconciled Python package. Rather than claiming universal causal proof, Enter-TWAS enforces explicit runtime invariants (\texttt{BAR\_INCREMENT = 0} and $\perp_{\mathrm{MISS}} \neq 0.0$), separates mathematical theorems from algorithmic heuristics and biological interpretation, and archives every benchmark, ablation, and frozen cohort metric with SHA256 manifests.
+
+\section{Methods: The Six-Stage Enter-TWAS v0.4.0 Architecture}
+
+\subsection{Standing Runtime Invariants and Evidence-Tier Semantics}
+Enter-TWAS enforces two runtime invariants across all pipeline stages and serializers:
+\begin{itemize}
+    \item \textbf{Zero-Imputation Invariant ($\perp_{\mathrm{MISS}} \neq 0.0$):} Missing instruments, unmeasured omic layers, screened-out LD blocks, and degenerate geometric configurations are represented by typed \texttt{MissingSentinel} instances (\texttt{MISSING\_INSTRUMENT}, \texttt{NOT\_EVALUATED}, \texttt{CONE\_DISCORDANCE}, \texttt{DEGENERATE\_GEOMETRY}, \texttt{INVALID\_INPUT}). Attempting \texttt{float()} coercion raises \texttt{TypeError}, and JSON ledger serialization enforces \texttt{allow\_nan=False}.
+    \item \textbf{Evidence-Tier Separation (\texttt{BAR\_INCREMENT = 0}):} Tiers \texttt{H1}, \texttt{H2}, and \texttt{H3} are \emph{prespecified evidence classification rules}, not causal guarantees. A gene meets Tier \texttt{H2} (\texttt{h2\_route = "JOINT\_FINEMAP\_H2"}) if and only if \texttt{fit\_status == "FITTED"}, instrument strength $F \ge 10$, joint fine-mapping $\mathrm{PIP} \ge 0.80$, LD operator defect $\varepsilon_{\mathrm{op}} < 0.25$, no Pos-Split-A cone discordance, and (when required) external colocalization $\mathrm{PP.H4} \ge 0.80$. Screened-out genes (\texttt{fit\_status == "SCREENED\_OUT"}) emit \texttt{MissingSentinel(NOT\_EVALUATED)} for PIP and Z-score and can \emph{never} be promoted to \texttt{H2} via external $\mathrm{PP.H4}$ alone (they remain at Tier \texttt{H1} with explicit route \texttt{EXTERNAL\_\allowbreak COLOC\_\allowbreak ONLY\_\allowbreak UNFITTED}). Tier \texttt{H3} clinical or pharmacological annotations are stored in an orthogonal field and never modify \texttt{H1}/\texttt{H2} status.
+\end{itemize}
+
+\subsection{Stage 1: Huber--Voronoi Robust Cis-Weight Estimation (\texttt{weights.py})}
+For individual-level, spatial, or single-cell cis-expression matrices $(X, y)$, Stage 1 minimizes an iteratively reweighted Huber loss with elastic-net penalties $(\lambda_1, \lambda_2)$ and optional Voronoi spatial cell weights. For summary-level eQTL Z-scores, Stage 1 solves an $\ell_1/\ell_2$-penalized FISTA objective supporting optional sequence-to-omics (S2O) variant-effect priors while dropping missing SNPs cleanly without zero-filling.
+
+\subsection{Stage 2: Operator-Norm LD Audit and Correlated Multi-Tissue Calibration (\texttt{ld\_audit.py})}
+Stage 2 explicitly distinguishes two LD-audit operating modes:
+\begin{itemize}
+    \item \textbf{Empirical Comparator Mode (\texttt{EMPIRICAL\_\allowbreak COMPARATOR}):} When a target-population null LD matrix $R_{\mathrm{emp}}$ is supplied, Stage 2 evaluates the exact operator-norm defect $\varepsilon_{\mathrm{op}} = \|R_{\mathrm{ref}} - R_{\mathrm{emp}}\|_2 / \max(\lambda_{\min}(R_{\mathrm{emp}}), 10^{-4})$, matching Theorem~\ref{thm:a1} (with a $10^{-4}$ floor documented for singular or rank-deficient panels).
+    \item \textbf{Proxy Heuristic Mode (\texttt{PROXY\_\allowbreak HEURISTIC}):} When $R_{\mathrm{emp}}$ is unavailable, Stage 2 computes a diagnostic mismatch proxy from GWAS Z-score self-consistency against $R_{\mathrm{ref}}$ and records \texttt{audit\_mode = "PROXY\_\allowbreak HEURISTIC"} in the block result and ledger.
+\end{itemize}
+Whenever $\varepsilon_{\mathrm{op}}$ exceeds the audit threshold ($0.25$), Stage 2 applies convex diagonal shrinkage $R_s = (1 - \alpha_{\mathrm{sh}}) R_{\mathrm{ref}} + \alpha_{\mathrm{sh}} I$ (Theorem~\ref{thm:a2}) and flags \texttt{ld\_\allowbreak variance\_\allowbreak inflation\_\allowbreak applied = True} for Stage 4. Correlated multi-tissue Z-scores are calibrated via empirical cross-tissue correlation shrinkage (\texttt{Frame-Perturb}) or Cauchy ACAT combination (with strict input validation rejecting non-finite or out-of-range $p$-values). The \texttt{paving\_blocks} metric is reported strictly as a spectral diagnostic.
+
+\subsection{Stage 3: Cross-Omic Polarity Cone Quarantine (\texttt{cascade.py})}
+Each omic effect is typed as a \texttt{TypedEffect} bound to a \texttt{BiologicalCone} $(\text{tissue}, \text{omic\_layer}, \text{stage}, \text{endpoint})$, with shared validity checks rejecting non-positive standard errors ($\mathrm{SE} \le 0$) and non-finite inputs consistently across pooling and backward cascades. When opposite-signed effects occur across distinct biological cones, Stage 3 quarantines the discordant pair (\texttt{cone\_discordance = True}), emits \texttt{MissingSentinel(CONE\_DISCORDANCE)} instead of a pooled beta, and blocks \texttt{H2} promotion. Unchecked commutant defects are reported as \texttt{None} rather than \texttt{0.0}.
+
+\subsection{Stage 4: Two-Stage Block Screening and Joint Gene--SNP SuSiE-RSS (\texttt{finemap.py})}
+Stage 4 executes a two-level screen-and-finemap architecture across $L$ LD blocks:
+\begin{enumerate}
+    \item \textbf{Level-1 Block Screening:} Each block computes Li--Ji effective tests $m_{\mathrm{eff}}$ and \texttt{block\_screen\_score} $= \min(p_{\mathrm{LiJi}}, p_{\mathrm{ACAT}})$, plus a diagnostic Chebyshev tail score. Blocks failing $\text{score} \le \alpha_1$ are tagged \texttt{SCREENED\_OUT} and emit \texttt{MissingSentinel(NOT\_EVALUATED)} for all downstream gene PIPs and Z-scores.
+    \item \textbf{Level-2 Joint Gene--SNP SuSiE-RSS:} Surviving blocks ($|\mathcal{S}|$ of $L$) compute the Benjamini--Bogomolov selective threshold $\alpha_2^{\mathrm{sel}} = \alpha_2 (|\mathcal{S}| / L)$ for marginal gene $p$-values (\texttt{gene\_selective\_pass}) and fit joint gene--SNP SuSiE-RSS with an explicit \textbf{null-effect component} ($\log \mathrm{BF}_{\mathrm{null}} = 0$) per single-effect row, reporting convergence status (\texttt{converged}, \texttt{n\_iter}). Genome-wide infinitesimal background variance $\sigma_{\inf,\mathrm{gw}}^2$ is estimated only when $\ge 2$ null blocks are available (otherwise $0.0$). If Stage 2 flags LD mismatch, Stage 4 inflates $\sigma_{\inf}^2$ (\texttt{ld\_\allowbreak variance\_\allowbreak inflation\_\allowbreak applied = True}) rather than substituting ACAT for SuSiE.
+\end{enumerate}
+
+\subsection{Stage 5: CAT(0) Orthant-Cone Cross-Ancestry Diagnostic (\texttt{cat0.py})}
+Stage 5 embeds signed multi-ancestry effect or Z-score profiles $\{x_a\}_{a=1}^K \subset \mathbb{R}^d$ into an \textbf{origin-glued orthant-cone metric space} $(X, d)$, where points in the same orthant are connected by straight Euclidean segments and points in distinct orthants are connected by piecewise-linear geodesics through the origin ($d(u, v) = \|u\|_2 + \|v\|_2$). Exact constant-speed geodesic interpolation (\texttt{cat0\_geodesic\_interpolate}) powers the Sturm Fr\'echet mean (\texttt{sturm\_frechet\_mean}). For $K \ge 3$ non-identical profiles, Stage 5 computes the mean contraction statistic $\kappa_{\mathrm{anc}}$, raw unclipped CN residual (\texttt{max\_cn\_residual}), and \texttt{mean\_frechet\_distance}. Degenerate inputs are guarded explicitly: identical profiles return \texttt{status = "DEGENERATE\_\allowbreak IDENTICAL"} with $\kappa_{\mathrm{anc}} = \texttt{None}$ (never $1.0$), fewer than 3 profiles return \texttt{status = "INSUFFICIENT\_\allowbreak PROFILES"}, and disabled bootstrap (\texttt{n\_boot = 0}) returns \texttt{None} confidence intervals. Nonnegative PIP vectors reside in a single flat orthant ($\kappa_{\mathrm{anc}} = 0$). We treat $\kappa_{\mathrm{anc}}$ strictly as a \emph{geometric cross-ancestry diagnostic}, not a standalone causal test.
+
+\subsection{Stage 6: Allele-Harmonizing I/O and Auditable Ledger (\texttt{io.py}, \texttt{ledger.py}, \texttt{pipeline.py})}
+Stage 6 enforces duplicate-SNP rejection by default (\texttt{deduplicate = "error"}), strand-safe allele flipping with palindromic SNP drops (requiring explicit \texttt{allow\_id\_only = True} when alleles are absent), LD dimension verification against \texttt{expected\_snps}, separation of run-level vs.\ locus-level $\kappa_{\mathrm{anc}}$, a per-run \texttt{stage\_manifest}, and SHA256-hashed exports (\texttt{ledger.json}, \texttt{ledger\_genes.csv}, \texttt{DEVIATIONS.md}, \texttt{MASTER\_summary.txt}, \texttt{cache\_manifest.json}).
+
+\section{Results}
+
+\subsection{Gate A: Software Verification, Public Fixture, and 5-Seed Synthetic Stress Freeze}
+All 20 unit and P0/P1 regression tests in \texttt{tests/test\_enter\_twas.py} pass in 0.045\,s with zero warnings, covering screened-out \texttt{H2} blocking, identical-profile and 2-profile CAT(0) guards, the $x = y$ CAT(0) equality counterexample, nonnegative PIP flatness, exact geodesic interpolation, empty \texttt{SentinelArray} handling, \texttt{allow\_nan=False} serialization, non-positive SE rejection, allele opt-in/duplicate rejection, singular LD/ACAT validation, and mixed null/non-null blocks. The self-contained public fixture (\texttt{fixtures/\allowbreak run\_\allowbreak public\_\allowbreak fixture.py}) verifies strand flipping (1 flipped SNP), palindromic drops (2 dropped: \texttt{A/T} and \texttt{C/G}), cross-tissue cone quarantine, screened-out \texttt{H2} blocking (\texttt{F=25, PP.H4=0.96} retained at \texttt{H1} with \texttt{EXTERNAL\_\allowbreak COLOC\_\allowbreak ONLY\_\allowbreak UNFITTED}), and strict \texttt{allow\_nan=False} export.
+
+Across 5 random seeds (2026--2030; Table~\ref{tab:gateA} and Figure~\ref{fig:gateA}), Enter-TWAS v0.4.0 achieved 0/200 LD-mismatch ghost PIPs (0.00\%; 1-sided 95\% Clopper--Pearson upper bound $\le 1.49\%$ assuming block independence), a $13.6\times$ reduction in cis-weight $L_2$ error under 5\% heavy-tailed outliers (OLS $1.860$ vs.\ Huber--Voronoi $0.139$), calibrated 6-tissue correlated null FPR ($0.0512$ vs.\ Naive Stouffer $0.3628$ across $n = 5{,}000$ trials), 250/250 cross-cone sign-flip quarantines, and 0/5 silent \texttt{NaN}-to-zero coercions. On mixed null/non-null blocks (10 causal + 50 null blocks per seed across 5 seeds), Enter-TWAS achieved $\mathrm{TP} = 29/50$ ($\mathrm{Power} = 0.580$), $\mathrm{FP} = 0$ ($\mathrm{Empirical\ FDR} = 0.0000$), empirical credible-set coverage $8/8$ ($1.000$), and a $2.12\times$ screening speedup.
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Gate A: 5-Seed Synthetic Stress Freeze (\texttt{enter\_twas} v0.4.0, seeds 2026--2030).} Exact numerators, denominators, and 1-sided 95\% Clopper--Pearson upper bounds are reported for zero-event rates.}
+\label{tab:gateA}
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Stress Regime} & \textbf{Enter-TWAS v0.4.0} & \textbf{Baseline / Uncertainty Note} \\
+\midrule
+LD-mismatch ghost PIPs ($\ge 0.80$) & 0/200 blocks (0.00\%) & 1-sided 95\% upper bound $\le 1.49\%$ (assuming block indep.) \\
+5\% heavy-tailed cis-outliers ($L_2$) & $0.139 \pm 0.015$ & Unregularized OLS: $1.860 \pm 0.449$ ($13.6\times$ reduction) \\
+6-tissue correlated null FPR ($\alpha=0.05$) & $0.0512 \pm 0.007$ & Naive Stouffer: $0.3628 \pm 0.014$ ($n=5{,}000$ trials) \\
+Cross-cone sign-flip quarantine & 250/250 pairs (100\%) & Unchecked pooling: 0/250 quarantined \\
+Mixed null/non-null blocks & TP=29/50, FP=0 (FDR=0.000) & Power=0.580; CS cov=8/8 (1.000); Speedup=$2.12\times$ \\
+CAT(0) diagnostic $\kappa_{\mathrm{anc}}$ & Flat $0.0000$ vs.\ Con $0.3795$ & Signed profiles; nonnegative PIPs stay flat ($\kappa=0$) \\
+Silent \texttt{NaN} $\to 0.0$ coercions & 0/5 seeds (0.0\%) & Enforced via \texttt{MissingSentinel} + \texttt{allow\_nan=False} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{../results/figures/fig1_gateA_synthetic_v2.png}
+\caption{\textbf{Gate A synthetic stress verification (\texttt{v0.4.0}).} Panel A: Huber--Voronoi vs.\ OLS cis-weight $L_2$ error under 5\% outliers. Panel B: Frame-Perturb vs.\ naive Stouffer correlated 6-tissue null FPR. Panel C: Mixed null/non-null block FDR, power, and empirical CS coverage. Panel D: Exact zero-event counts, Clopper--Pearson 95\% upper bound, and CAT(0) diagnostic separation.}
+\label{fig:gateA}
+\end{figure}
+
+\subsection{Gate B: 6-Regime In-House Approximate Comparator Benchmarks}
+To quantify what Enter-TWAS adds beyond both established TWAS paradigms and a familiar safeguard baseline, Gate B evaluates six stress regimes against documented in-house algorithmic approximations (\texttt{benchmarks/\allowbreak competitors.py}, explicitly labeled \texttt{[in-house approx]}; not native external R/Python binaries) plus \texttt{SimpleSafeguard (10\% shrink)}, which applies fixed 10\% diagonal LD shrinkage before standard SuSiE-RSS (Table~\ref{tab:gateB}, Figure~\ref{fig:gateB}).
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Gate B: 6-Regime Benchmark Suite (seed=2026).} All external comparators are documented in-house algorithmic approximations (\texttt{[in-house approx]}). Empirical FDR, Power, TP, and FP are reported jointly.}
+\label{tab:gateB}
+\footnotesize
+\begin{tabularx}{\textwidth}{l X l r r r}
+\toprule
+\textbf{Regime} & \textbf{Method} & \textbf{Primary Metric} & \textbf{Power / Sec.} & \textbf{TP / $N$} & \textbf{FP} \\
+\midrule
+R1: 10\% LD Mismatch & \textbf{Enter-TWAS v0.4.0} & \textbf{FDR = 0.000} & \textbf{0.800} & 12/15 & \textbf{0} \\
+ & cTWAS \texttt{[in-house approx]} & FDR = 0.250 & 1.000 & 15/15 & 5 \\
+ & TGVIS \texttt{[in-house approx]} & FDR = 0.250 & 1.000 & 15/15 & 5 \\
+ & mFABIO \texttt{[in-house approx]} & FDR = 0.250 & 1.000 & 15/15 & 5 \\
+ & SimpleSafeguard (10\% shrink) & FDR = 0.250 & 1.000 & 15/15 & 5 \\
+\midrule
+R2: 5\% SC Outliers & \textbf{Enter-TWAS (HV)} & \textbf{$L_2$ = 0.135} & $15.94\times$ red. & 25/25 & 0 \\
+ & TWiST/scPred \texttt{[in-house approx]} & $L_2$ = 2.148 & $1.00\times$ & 25/25 & 0 \\
+\midrule
+R3: Sign Flips & \textbf{Enter-TWAS (Pos-Split-A)} & \textbf{Quar. = 1.000} & Leak = 0.000 & 100/100 & 0 \\
+ & isoTWAS/OPERA \texttt{[in-house approx]} & Quar. = 0.000 & Leak = 1.000 & 0/100 & 100 \\
+\midrule
+R4: Binary Sweep & \textbf{Enter-TWAS (Probit)} & \textbf{FDR = 0.000} & 0.450 & 9/20 & 0 \\
+ & mFABIO \texttt{[in-house approx]} & FDR = 0.000 & 1.000 & 20/20 & 0 \\
+\midrule
+R5: Rare S2O Priors & \textbf{Enter-TWAS (S2O)} & \textbf{$L_2$ = 0.767} & $1.19\times$ red. & 30/30 & 0 \\
+ & OTTERS \texttt{[in-house approx]} & $L_2$ = 0.912 & $1.00\times$ & 30/30 & 0 \\
+\midrule
+R6: 5-Anc CAT(0) & \textbf{Enter-TWAS (CAT(0))} & \textbf{$\Delta\kappa$ = 0.374} & Identical=\texttt{DEGEN} & 1/1 & 0 \\
+ & EUR-Only / Jaccard & $\Delta\kappa$ = 0.000 & --- & 0/1 & 1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two findings merit explicit note. First, in R1 (15 clean causal blocks + 45 LD-mismatched null blocks), fixed 10\% diagonal shrinkage (\texttt{SimpleSafeguard}) still admits 5 ghost false positives ($\mathrm{FDR} = 0.250$), whereas Enter-TWAS's operator-norm audit eliminates all 5 ghost FPs ($\mathrm{FDR} = 0.000$) while preserving 0.800 recall ($12/15$). Second, in R4 (binary prevalence sweep $k \in \{0.01, 0.05, 0.20, 0.50\}$), Enter-TWAS's conservative probit scaling achieves $\mathrm{FDR} = 0.000$ at the cost of reduced power ($9/20 = 0.450$, concentrated at $k \ge 0.20$) compared with unscaled \texttt{mFABIO [in-house approx]} ($20/20 = 1.000$). This reflects a deliberate conservatism-versus-recall trade-off under extreme case-control imbalance.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{../results/figures/fig2_gateB_competitors_v2.png}
+\caption{\textbf{Gate B: 6-regime in-house approximate comparator benchmarks.} All external methods are labeled \texttt{[approx]} / \texttt{[in-house approx]} alongside \texttt{SimpleSafeguard (10\% shrink)}.}
+\label{fig:gateB}
+\end{figure}
+
+\subsection{Gate C: Frozen Real-Cohort Validation (\texttt{086S\_EnterTWAS\_v2}, Pathway-Set Unit)}
+Gate C counts \textbf{one completed frozen real-cohort validation}: \texttt{086S\_EnterTWAS\_v2} (pan-psychiatric ageing-pathway Enter-TWAS across 32 QC-passing disorders and 51 standardized ageing gene sets, total runtime 599.3\,s). Six additional Google Drive cohort runner templates (\texttt{102AVD}, \texttt{097AvC}, \texttt{080JvF}, \texttt{105AvA\_E}, \texttt{096AvAxA}, \texttt{074DvB\_F}) are registered in \texttt{cohorts/\allowbreak run\_\allowbreak cohort\_\allowbreak suite.py} as \texttt{PENDING\_\allowbreak DRIVE\_\allowbreak TEMPLATE} and are \emph{excluded} from completed validation counts. Crucially, the \texttt{086S\_EnterTWAS\_v2} fine-mapping unit is the \textbf{pathway gene set}, not individual causal genes. We report its frozen metrics along three distinct axes (Table~\ref{tab:gateC}, Figure~\ref{fig:gateC}):
+\begin{itemize}
+    \item \textbf{Calibration Axis:} Frame-Perturb reduced 6-region brain meta-Z genomic inflation across all major disorders (e.g., \texttt{SCZ2026\_EUR} $\lambda_{\mathrm{GC}}$ $4.6425 \to 1.5680$, \texttt{BIP\_EUR} $4.0812 \to 1.4380$, \texttt{MDD} $4.1149 \to 1.4726$, \texttt{OCD} $2.8961 \to 1.0054$, \texttt{ALZ} $3.2549 \to 1.0446$, \texttt{BIP\_EAS} $2.0078 \to 0.9770$). One sparse trait (\texttt{FTD}: $n_{\mathrm{shared}} = 139$, $n_{\mathrm{genes}} = 2{,}935$, $\kappa = 661.357$, $\lambda_{\mathrm{GC}} = 5.0262$) was automatically quarantined, and duplicate summary statistics (\texttt{ANX\_STROM\_2026} vs.\ \texttt{ANX\_CC}, $r = 0.998731$ across 16,254 genes) were demoted to a duplicate-audit tier.
+    \item \textbf{Ranking Axis (Pathway-Set Unit):} Across 256 disorder $\times$ pathway blocks, 91 survived Level-1 screening ($\alpha_2^{\mathrm{sel}} = 0.017773$), yielding 1 pathway-set hit at $\mathrm{PIP} \ge 0.80$: \texttt{SCZ2026\_EUR / KEGG\_LTP\_ALL} ($\mathrm{PIP} = 0.8253$, $Z_{\mathrm{M2}} = +5.0038$, $\mathrm{noMHC} = +5.0038$, $\eta_1 = 0.1561$, top hub \texttt{MAPK3}). Among the top 25 pan-psychiatric ageing genes, LD-block tagging separated 14 independent loci (\texttt{CD40}, \texttt{EP300}, \texttt{SLC25A12}, \texttt{PTPMT1}, \texttt{MAP1A}, etc.) from 7 \texttt{CHR3P21\_LD\_BLOCK} and 4 \texttt{MHC\_6p21} genes.
+    \item \textbf{Replication Axis:} \texttt{KEGG\_LTP\_ALL} replicated directionally in East Asian schizophrenia (\texttt{SCZ2026\_EAS}, $Z = +4.7366$) and treatment-resistant schizophrenia (\texttt{SCZ\_TRS}, $Z = +4.4658$). Cross-ancestry CAT(0) geometric diagnostics on signed Z-profiles yielded $\kappa_{\mathrm{anc}} = 0.41240$ (95\% CI $[0.35136, 0.48230]$) for \texttt{SCZ2026\_EUR--EAS} and $0.40670$ ($[0.28473, 0.46983]$) for \texttt{BIP\_EUR--EAS}.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Gate C: Frozen \texttt{086S\_EnterTWAS\_v2} Validation Summary (Pathway-Set Evidence Unit).} Six unmounted Drive cohort templates are excluded from completed counts.}
+\label{tab:gateC}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Validation Axis} & \textbf{Verified Frozen Metric (\texttt{086S\_EnterTWAS\_v2}, 599.3\,s)} \\
+\midrule
+Calibration & 32 QC-pass traits; 1 quarantined (\texttt{FTD}, $\lambda_{\mathrm{GC}}=5.0262$); 1 deduplicated (\texttt{ANX\_STROM\_2026}, $r=0.998731$); $\lambda_{\mathrm{GC}}$ reduced across all 9 benchmark traits (e.g.\ \texttt{SCZ} $4.64 \to 1.57$, \texttt{OCD} $2.90 \to 1.01$, \texttt{ALZ} $3.25 \to 1.04$). \\
+Ranking (Pathway-Set) & 256 blocks $\to$ 91 surviving ($\alpha_2^{\mathrm{sel}}=0.017773$); 1 pathway $\mathrm{PIP} \ge 0.80$: \texttt{SCZ2026\_EUR / KEGG\_LTP\_ALL} ($\mathrm{PIP}=0.8253$, $Z=+5.0038$, $\mathrm{noMHC}=+5.0038$, hub \texttt{MAPK3}). Top-25 genes: 14 independent, 7 \texttt{CHR3P21}, 4 \texttt{MHC\_6p21}. \\
+Replication & \texttt{KEGG\_LTP\_ALL}: \texttt{SCZ2026\_EAS} $Z=+4.7366$, \texttt{SCZ\_TRS} $Z=+4.4658$. Signed-Z CAT(0) diagnostic: \texttt{SCZ} $\kappa_{\mathrm{anc}}=0.4124$ $[0.3514, 0.4823]$, \texttt{BIP} $\kappa_{\mathrm{anc}}=0.4067$ $[0.2847, 0.4698]$. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{../results/figures/fig4_gateC_086S_v2.png}
+\caption{\textbf{Gate C: Frozen \texttt{086S\_EnterTWAS\_v2} validation (pathway-set evidence unit).} Panel A: Calibration axis ($\lambda_{\mathrm{GC}}$ before vs.\ after Frame-Perturb). Panel B: Top-25 gene LD-block decomposition and \texttt{KEGG\_LTP\_ALL} replication summary.}
+\label{fig:gateC}
+\end{figure}
+
+\subsection{Gate D: Single-Stage and Combined-Interaction Ablation Results}
+To evaluate the contribution of individual stages and multi-stage interactions under prespecified stress tests (without overclaiming a universal proof of non-redundancy), Gate D executes 6 single-stage ablations and 2 combined interaction ablations (\texttt{-Stage2+Stage4\_Combined} and \texttt{-Stage3+Stage6\_Combined}; Figure~\ref{fig:gateD}). Removing Stage 1 increases cis-weight $L_2$ error from $0.139$ to $2.024$; removing Stage 2 inflates 6-tissue null FPR from $0.046$ to $0.393$; removing Stage 3 drops cross-cone quarantine from $1.000$ to $0.000$; removing Stage 4 increases fine-mapping runtime from $33.4$\,ms to $74.0$\,ms; removing Stage 5 collapses CAT(0) separation from $0.380$ to $0.000$; and removing Stage 6 introduces silent \texttt{NaN}/\texttt{H2} leakage ($0 \to 1$). Combined ablations confirm additive degradation across coupled stages (\texttt{-Stage2+Stage4} degrades both null FPR and runtime simultaneously; \texttt{-Stage3+Stage6} degrades both cross-cone quarantine and ledger integrity simultaneously).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\textwidth]{../results/figures/fig3_gateD_ablations_v2.png}
+\caption{\textbf{Gate D: Single-stage and combined-interaction ablation results under prespecified stress tests.} Raw metric values are annotated inside each cell; color indicates relative degradation (red = worst).}
+\label{fig:gateD}
+\end{figure}
+
+\section{Discussion and Limitations}
+Enter-TWAS v0.4.0 reconciles its mathematical claims, software invariants, and empirical evidence under one release. Several explicit limitations bound its scope and guide future work:
+\begin{enumerate}
+    \item \textbf{In-house comparator scope (Gate B):} External benchmarks use transparent, self-contained in-house approximations alongside a 10\% diagonal LD-shrinkage safeguard baseline; native external package runs (R/Python binaries of cTWAS, TGVIS, mFABIO, OTTERS, isoTWAS) remain an important next step for a community benchmark.
+    \item \textbf{Real-cohort scope (Gate C):} Only \texttt{086S\_EnterTWAS\_v2} (pathway-set unit) is counted as a completed frozen validation; gene-level causal validation across the six private Drive cohort templates awaits execution on mounted cohort storage.
+    \item \textbf{Conservatism in low-prevalence binary traits (R4):} Probit Z-scaling protects against extreme case-control inflation ($\mathrm{FDR} = 0.000$) but lowers recall at $k \le 0.05$ ($9/20$ overall); users studying ultra-rare binary traits should inspect marginal Z-scores alongside joint PIPs.
+    \item \textbf{LD proxy mode:} When empirical target null LD $R_{\mathrm{emp}}$ is unavailable, Stage 2 operates in \texttt{PROXY\_\allowbreak HEURISTIC} mode, which cannot replicate the exact operator-norm guarantee of Theorem~\ref{thm:a1}.
+    \item \textbf{Diagnostic scope of CAT(0) geometry:} Cross-ancestry $\kappa_{\mathrm{anc}}$ measures geodesic contraction of signed effect/Z profiles across orthants; it is a geometric diagnostic and does not constitute a standalone causal test.
+\end{enumerate}
+
+\clearpage
+\appendix
+\section*{Supplementary Mathematical Note: Formal Guarantees, Scope Boundaries, and Verification Audit}
+\addcontentsline{toc}{section}{Supplementary Mathematical Note}
+\setcounter{section}{1}
+\renewcommand{\thesection}{A}
+
+Every mathematical statement below is tagged with its exact verification status in \texttt{results/\allowbreak proofs/\allowbreak gateD\_\allowbreak proof\_\allowbreak verification.json} (analytical proof vs.\ symbolic identity vs.\ numerical/Monte Carlo check) to prevent conflation of formal proofs with numerical diagnostics.
+
+\begin{theorem}[Operator-Norm LD Perturbation Bound --- Analytical Proof + SymPy + 500-Matrix Check]
+\label{thm:a1}
+Let $R_{\mathrm{emp}} \succ 0$ be the true target LD correlation matrix with minimum eigenvalue $\lambda_{\min}(R_{\mathrm{emp}}) > 0$, and let $R_{\mathrm{ref}} = R_{\mathrm{emp}} + \Delta$ be a symmetric reference panel with operator-norm mismatch $\eta = \|\Delta\|_2$. Define the relative operator defect $\varepsilon_{\mathrm{op}} = \eta / \lambda_{\min}(R_{\mathrm{emp}})$. Then for any non-zero GWAS Z-vector $z \in \mathbb{R}^p$,
+\[
+\frac{\left| z^\top (R_{\mathrm{ref}} - R_{\mathrm{emp}}) z \right|}{z^\top R_{\mathrm{emp}} z} \le \frac{\|\Delta\|_2 \|z\|_2^2}{\lambda_{\min}(R_{\mathrm{emp}}) \|z\|_2^2} = \varepsilon_{\mathrm{op}}.
+\]
+\end{theorem}
+\begin{proof}
+By the Rayleigh--Ritz variational characterization of symmetric matrices, $|z^\top \Delta z| \le \|\Delta\|_2 \|z\|_2^2$ and $z^\top R_{\mathrm{emp}} z \ge \lambda_{\min}(R_{\mathrm{emp}}) \|z\|_2^2$. Dividing yields the bound directly.
+\end{proof}
+\begin{remark}[Implementation Scope]
+Theorem~\ref{thm:a1} applies strictly to \texttt{EMPIRICAL\_\allowbreak COMPARATOR} mode (where $R_{\mathrm{emp}}$ is supplied; singular panels floor $\lambda_{\min}$ at $10^{-4}$). When $R_{\mathrm{emp}}$ is absent, \texttt{ld\_audit.py} logs \texttt{PROXY\_\allowbreak HEURISTIC} mode.
+\end{remark}
+
+\begin{theorem}[Convex Diagonal Shrinkage Condition-Number Monotonicity --- Analytical Proof + SymPy + 2,000-Matrix Check]
+\label{thm:a2}
+Let $R \succeq 0$ be a symmetric positive semidefinite correlation matrix with eigenvalues $0 \le \lambda_{\min} \le \dots \le \lambda_{\max}$ and $\lambda_{\max} > \lambda_{\min}$. For any shrinkage weight $\alpha \in (0, 1)$, let $R(\alpha) = (1 - \alpha) R + \alpha I$. Then the condition number
+\[
+\kappa(\alpha) = \frac{(1 - \alpha)\lambda_{\max} + \alpha}{(1 - \alpha)\lambda_{\min} + \alpha}
+\]
+is strictly decreasing on $(0, 1)$, with $\frac{d\kappa}{d\alpha} = -\frac{\lambda_{\max} - \lambda_{\min}}{((1-\alpha)\lambda_{\min} + \alpha)^2} < 0$.
+\end{theorem}
+\begin{proof}
+Differentiating $\kappa(\alpha)$ directly via the quotient rule gives numerator $(1 - \lambda_{\max})((1-\alpha)\lambda_{\min}+\alpha) - ((1-\alpha)\lambda_{\max}+\alpha)(1 - \lambda_{\min}) = -(\lambda_{\max} - \lambda_{\min}) < 0$, while the denominator is strictly positive for $\alpha \in (0, 1)$.
+\end{proof}
+
+\begin{proposition}[Benjamini--Bogomolov Selective Average Within-Block FDP Control --- Symbolic Scaling + 2,000-Trial MC Check]
+\label{prop:a3}
+Consider $L$ LD blocks screened at Level 1 to produce a selected subset $\mathcal{S} \subseteq \{1, \dots, L\}$ of size $|\mathcal{S}| \ge 1$. Within each selected block $b \in \mathcal{S}$, suppose marginal gene $p$-values $\{p_{bj}\}$ are valid (super-uniform under the null) conditionally on block selection $b \in \mathcal{S}$ and tested by Benjamini--Hochberg at the selective level $\alpha_2^{\mathrm{sel}} = \alpha_2 (|\mathcal{S}| / L)$. Then the expected average within-block false discovery proportion across selected blocks satisfies $\mathbb{E}[\overline{\mathrm{FDP}}_{\mathcal{S}}] \le \alpha_2$.
+\end{proposition}
+\begin{remark}[Scope Boundary for SuSiE-RSS PIPs]
+Proposition~\ref{prop:a3} governs valid frequentist $p$-values (\texttt{gene\_selective\_pass}) under conditional selection validity. It does \emph{not} constitute a frequentist FDR proof for Bayesian SuSiE-RSS posterior inclusion probabilities (PIPs); accordingly, SuSiE-RSS PIPs and credible sets are evaluated empirically in Gate A (mixed null/non-null blocks: $\mathrm{FDR} = 0.0000$, CS coverage $= 8/8 = 1.000$) and Gate B.
+\end{remark}
+
+\begin{theorem}[Non-Strict CAT(0) CN Inequality on the Origin-Glued Orthant Cone --- Analytical Proof + Counterexample + 500-Triple Check]
+\label{thm:a4}
+Let $X = \mathbb{R}^d$ be equipped with the origin-glued orthant-cone metric $d(u, v) = \|u - v\|_2$ if $u, v$ lie in the same closed orthant ($\mathrm{sign}(u_i) \mathrm{sign}(v_i) \ge 0\ \forall i$), and $d(u, v) = \|u\|_2 + \|v\|_2$ otherwise. Then $(X, d)$ is a CAT(0) metric space: for every triple $x, y, z \in X$ and the geodesic midpoint $m$ between $y$ and $z$, the Bruhat--Tits CN inequality holds in non-strict form:
+\begin{equation}
+\label{eq:cn}
+d(x, m)^2 \le \frac{1}{2} d(x, y)^2 + \frac{1}{2} d(x, z)^2 - \frac{1}{4} d(y, z)^2.
+\end{equation}
+Strict inequality does \emph{not} hold universally for origin-crossing geodesics.
+\end{theorem}
+\begin{proof}
+Each closed orthant $O_\sigma \cong \mathbb{R}_{\ge 0}^d$ is isometric to a convex Euclidean cone (hence CAT(0)), and $X$ is obtained by gluing the $2^d$ closed orthants exclusively at the single cone apex $0 \in \mathbb{R}^d$. By Reshetnyak's gluing theorem, gluing CAT(0) spaces along a single point yields a CAT(0) space, establishing the non-strict CN inequality~\eqref{eq:cn} for all $x, y, z \in X$.
+\end{proof}
+\begin{example}[Origin-Crossing Equality Counterexample ($x = y$)]
+Let $y = (1, 0, \dots, 0)$ and $z = (-1, 0, \dots, 0)$ lie in opposite orthants, and set $x = y$. The geodesic from $y$ to $z$ crosses the origin with $d(y, z) = \|y\|_2 + \|z\|_2 = 2$, and its geodesic midpoint is $m = 0$. Evaluating both sides of~\eqref{eq:cn}:
+\[
+\mathrm{LHS} = d(x, m)^2 = 1^2 = 1, \qquad
+\mathrm{RHS} = \frac{1}{2}(0)^2 + \frac{1}{2}(2)^2 - \frac{1}{4}(2)^2 = 2 - 1 = 1.
+\]
+Thus $\mathrm{LHS} = \mathrm{RHS} = 1$ (zero contraction, $\kappa = 0$) even though the geodesic from $y$ to $z$ crosses the origin. This counterexample is enforced as regression test \texttt{test\_14} and audited in Gate D.
+\end{example}
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Gate D Formal and Numerical Verification Audit (\texttt{results/\allowbreak proofs/\allowbreak gateD\_\allowbreak proof\_\allowbreak verification.json}).}}
+\label{tab:proofs}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Statement} & \textbf{Status} & \textbf{Verification Scope} \\
+\midrule
+Theorem~\ref{thm:a1} (LD bound) & Verified & Analytical proof + SymPy identity + 500-matrix numerical check \\
+Theorem~\ref{thm:a2} (Shrinkage) & Verified & Analytical proof + SymPy derivative + 2,000-realization numerical check \\
+Proposition~\ref{prop:a3} (BB FDP) & Verified & Symbolic BB scaling + 2,000-trial MC (valid $p$-values; not SuSiE PIPs) \\
+Theorem~\ref{thm:a4} (CAT(0) CN) & Verified & Analytical CN inequality ($\le$) + $x=y$ equality counterexample + 500-triple check \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

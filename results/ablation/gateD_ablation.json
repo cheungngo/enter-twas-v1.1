@@ -1,4 +1,5 @@
 {
+  "package_version": "0.4.0",
   "seed": 2026,
   "ablation": [
     {
@@ -7,76 +8,89 @@
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "None (all 6 stages active)"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage1_HuberVoronoi",
-      "ablated_stage": "Stage 1 (Huber-Voronoi)",
+      "ablated_stage": "Stage 1",
       "weight_l2_err": 2.0243,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "Outlier weight L2 error inflates 14.5x (0.139 -> 2.024)"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage2_FramePerturb",
-      "ablated_stage": "Stage 2 (Frame-Perturb LD)",
+      "ablated_stage": "Stage 2",
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.3925,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "6-tissue null FPR inflates 8.5x (0.046 -> 0.393)"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage3_CascadePosSplit",
-      "ablated_stage": "Stage 3 (293-02 / Pos-Split-A)",
+      "ablated_stage": "Stage 3",
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 0.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "100% silent cross-cone sign-flip pooling (0% quarantine)"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage4_TowerCut",
-      "ablated_stage": "Stage 4 (Dyadic Tower-Cut)",
+      "ablated_stage": "Stage 4",
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 51.74,
+      "finemap_ms": 74.01,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "Fine-mapping compute slows 3.05x (17.0ms -> 51.7ms)"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage5_CAT0",
-      "ablated_stage": "Stage 5 (CAT(0) Curvature)",
+      "ablated_stage": "Stage 5",
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.0,
-      "silent_nan_or_h2_leak": 0,
-      "reproduced_failure_mode": "Zero separation between EUR-LD flatness and trans-ancestry contraction"
+      "silent_nan_or_h2_leak": 0
     },
     {
       "configuration": "-Stage6_DualLedger",
-      "ablated_stage": "Stage 6 (Dual-Ledger / bot!=0)",
+      "ablated_stage": "Stage 6",
       "weight_l2_err": 0.1393,
       "null_6tissue_fpr": 0.0462,
       "cross_cone_quarantine": 1.0,
-      "finemap_ms": 16.97,
+      "finemap_ms": 33.41,
       "cat0_kappa_sep": 0.3795,
-      "silent_nan_or_h2_leak": 1,
-      "reproduced_failure_mode": "Unguarded NaN->0.0 coercion & H1->H2 promotion leak"
+      "silent_nan_or_h2_leak": 1
+    },
+    {
+      "configuration": "-Stage2+Stage4_Combined",
+      "ablated_stage": "Stages 2 & 4 (LD + Screen)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.3925,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 74.01,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0
+    },
+    {
+      "configuration": "-Stage3+Stage6_Combined",
+      "ablated_stage": "Stages 3 & 6 (Cone + Ledger)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 0.0,
+      "finemap_ms": 33.41,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 1
     }
   ]
 }
