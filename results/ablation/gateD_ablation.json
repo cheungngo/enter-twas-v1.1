@@ -1,0 +1,82 @@
+{
+  "seed": 2026,
+  "ablation": [
+    {
+      "configuration": "Full_Enter_TWAS",
+      "ablated_stage": "None",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "None (all 6 stages active)"
+    },
+    {
+      "configuration": "-Stage1_HuberVoronoi",
+      "ablated_stage": "Stage 1 (Huber-Voronoi)",
+      "weight_l2_err": 2.0243,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "Outlier weight L2 error inflates 14.5x (0.139 -> 2.024)"
+    },
+    {
+      "configuration": "-Stage2_FramePerturb",
+      "ablated_stage": "Stage 2 (Frame-Perturb LD)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.3925,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "6-tissue null FPR inflates 8.5x (0.046 -> 0.393)"
+    },
+    {
+      "configuration": "-Stage3_CascadePosSplit",
+      "ablated_stage": "Stage 3 (293-02 / Pos-Split-A)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 0.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "100% silent cross-cone sign-flip pooling (0% quarantine)"
+    },
+    {
+      "configuration": "-Stage4_TowerCut",
+      "ablated_stage": "Stage 4 (Dyadic Tower-Cut)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 51.74,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "Fine-mapping compute slows 3.05x (17.0ms -> 51.7ms)"
+    },
+    {
+      "configuration": "-Stage5_CAT0",
+      "ablated_stage": "Stage 5 (CAT(0) Curvature)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.0,
+      "silent_nan_or_h2_leak": 0,
+      "reproduced_failure_mode": "Zero separation between EUR-LD flatness and trans-ancestry contraction"
+    },
+    {
+      "configuration": "-Stage6_DualLedger",
+      "ablated_stage": "Stage 6 (Dual-Ledger / bot!=0)",
+      "weight_l2_err": 0.1393,
+      "null_6tissue_fpr": 0.0462,
+      "cross_cone_quarantine": 1.0,
+      "finemap_ms": 16.97,
+      "cat0_kappa_sep": 0.3795,
+      "silent_nan_or_h2_leak": 1,
+      "reproduced_failure_mode": "Unguarded NaN->0.0 coercion & H1->H2 promotion leak"
+    }
+  ]
+}

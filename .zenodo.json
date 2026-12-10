@@ -1,0 +1,27 @@
+{
+  "title": "Enter-TWAS: Operator-Bounded, Cone-Typed, Multi-Omic & Cross-Ancestry TWAS",
+  "upload_type": "software",
+  "description": "Six-stage, operator-bounded, cone-typed, and typestate-quarantined multi-omic and cross-ancestry transcriptome-wide association study (TWAS) framework under BAR_INCREMENT = 0 and bot_MISS != 0.0 epistemic locks.",
+  "creators": [
+    {
+      "name": "Cheung, Ngo",
+      "affiliation": "Synapse Ledger / CGR-v2 Research Program"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "TWAS",
+    "causal fine-mapping",
+    "operator-norm LD audit",
+    "CAT(0) geometry",
+    "multi-omic xQTL",
+    "Huber-Voronoi regression"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/cheungngo/enter-twas",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

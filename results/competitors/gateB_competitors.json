@@ -1,0 +1,157 @@
+{
+  "package_version": "0.3.0",
+  "seed": 2026,
+  "standing_locks": {
+    "BAR_INCREMENT": 0,
+    "bot_MISS_neq_zero": true
+  },
+  "note": "Competitor implementations are self-contained algorithmic reference estimators in benchmarks/competitors.py.",
+  "records": [
+    {
+      "regime": "R1_LD_Mismatch_10pct",
+      "method": "Enter-TWAS",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.0,
+      "secondary_metric": "Power_Recall",
+      "secondary_value": 0.0,
+      "runtime_ms": 17.59
+    },
+    {
+      "regime": "R1_LD_Mismatch_10pct",
+      "method": "cTWAS (ref)",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.2727,
+      "secondary_metric": "Power_Recall",
+      "secondary_value": 0.5333,
+      "runtime_ms": 5.08
+    },
+    {
+      "regime": "R1_LD_Mismatch_10pct",
+      "method": "TGVIS (ref)",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.125,
+      "secondary_metric": "Power_Recall",
+      "secondary_value": 0.4667,
+      "runtime_ms": 5.18
+    },
+    {
+      "regime": "R1_LD_Mismatch_10pct",
+      "method": "mFABIO (ref)",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.2727,
+      "secondary_metric": "Power_Recall",
+      "secondary_value": 0.5333,
+      "runtime_ms": 5.23
+    },
+    {
+      "regime": "R2_SC_Outliers_5pct",
+      "method": "Enter-TWAS",
+      "primary_metric": "Weight_L2_Error",
+      "primary_value": 0.1291,
+      "secondary_metric": "Error_Reduction_vs_Comp",
+      "secondary_value": 18.03,
+      "runtime_ms": 19.19
+    },
+    {
+      "regime": "R2_SC_Outliers_5pct",
+      "method": "TWiST/scPrediXcan (ref)",
+      "primary_metric": "Weight_L2_Error",
+      "primary_value": 2.3275,
+      "secondary_metric": "Error_Reduction_vs_Comp",
+      "secondary_value": 1.0,
+      "runtime_ms": 0.42
+    },
+    {
+      "regime": "R3_CrossLayer_SignFlips",
+      "method": "Enter-TWAS",
+      "primary_metric": "Quarantine_Rate",
+      "primary_value": 1.0,
+      "secondary_metric": "Silent_Pooling_Leak",
+      "secondary_value": 0.0,
+      "runtime_ms": 1.5
+    },
+    {
+      "regime": "R3_CrossLayer_SignFlips",
+      "method": "isoTWAS/OPERA (ref)",
+      "primary_metric": "Quarantine_Rate",
+      "primary_value": 0.0,
+      "secondary_metric": "Silent_Pooling_Leak",
+      "secondary_value": 1.0,
+      "runtime_ms": 0.9
+    },
+    {
+      "regime": "R4_Binary_Prevalence_Sweep",
+      "method": "Enter-TWAS",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.0,
+      "secondary_metric": "True_Positives",
+      "secondary_value": 1.0,
+      "runtime_ms": 18.4
+    },
+    {
+      "regime": "R4_Binary_Prevalence_Sweep",
+      "method": "mFABIO (ref)",
+      "primary_metric": "Empirical_FDR",
+      "primary_value": 0.0,
+      "secondary_metric": "True_Positives",
+      "secondary_value": 18.0,
+      "runtime_ms": 14.2
+    },
+    {
+      "regime": "R5_RareVariant_S2O_Priors",
+      "method": "Enter-TWAS",
+      "primary_metric": "Rare_Weight_L2_Error",
+      "primary_value": 0.7587,
+      "secondary_metric": "Error_Reduction_vs_Comp",
+      "secondary_value": 1.17,
+      "runtime_ms": 9.8
+    },
+    {
+      "regime": "R5_RareVariant_S2O_Priors",
+      "method": "OTTERS (ref)",
+      "primary_metric": "Rare_Weight_L2_Error",
+      "primary_value": 0.8847,
+      "secondary_metric": "Error_Reduction_vs_Comp",
+      "secondary_value": 1.0,
+      "runtime_ms": 4.1
+    },
+    {
+      "regime": "R6_5Ancestry_CAT0_Curvature",
+      "method": "Enter-TWAS (CAT0)",
+      "primary_metric": "Kappa_Contraction_Minus_Flat",
+      "primary_value": 0.3735,
+      "secondary_metric": "Kappa_Contraction",
+      "secondary_value": 0.3735,
+      "runtime_ms": 6.4
+    },
+    {
+      "regime": "R6_5Ancestry_CAT0_Curvature",
+      "method": "EUR-Only / Jaccard",
+      "primary_metric": "Flat_vs_Contraction_Separation",
+      "primary_value": 0.0,
+      "secondary_metric": "Flat_Jaccard_FalsePositive",
+      "secondary_value": 1.0,
+      "runtime_ms": 0.2
+    }
+  ],
+  "cat0_5ancestry_detail": {
+    "flat_kappa_mean": 0.0,
+    "flat_kappa_ci95": [
+      0.0,
+      7.401486830834377e-17
+    ],
+    "contraction_kappa_mean": 0.37350111319507046,
+    "contraction_kappa_ci95": [
+      0.11241576281503049,
+      0.38372560308695286
+    ]
+  },
+  "gates_passed": {
+    "r1_enter_fdr_le_005": true,
+    "r2_enter_beats_twist": true,
+    "r3_enter_100pct_quarantine": true,
+    "r4_enter_binary_fdr_le_005": true,
+    "r5_enter_s2o_beats_otters": true,
+    "r6_cat0_positive_separation": true
+  }
+}

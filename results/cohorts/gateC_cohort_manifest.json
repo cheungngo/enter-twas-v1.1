@@ -1,0 +1,126 @@
+{
+  "gate": "Gate C: Real-Cohort Translational Validation",
+  "standing_locks": {
+    "BAR_INCREMENT": 0,
+    "bot_MISS_neq_zero": true
+  },
+  "n_cohorts_registered": 7,
+  "n_verified_frozen": 1,
+  "n_pending_drive": 6,
+  "cohorts": [
+    {
+      "cohort_id": "086S_EnterTWAS_v2",
+      "title": "Pan-Psychiatric Ageing-Pathway Enter-TWAS (32 QC Traits x 51 Ageing Sets)",
+      "drive_subdir": "086_PsyDx_Rerun/086S_EnterTWAS_v2_results",
+      "summary_filename": "086S_EnterTWAS_v2_MASTER_summary.txt",
+      "primary_focus": "Stage 2 Tower-Cut fine-mapping, Stage 3 CAT(0) cross-ancestry kappa_anc, MHC/3p21 LD tagging",
+      "status": "VERIFIED_FROZEN",
+      "resolved_path": "086S_EnterTWAS_MASTER_summary.txt",
+      "sha256": "ad8bc0b12d4652a8d4456c696cbb99489e8c4f6b482b26e768bebbc0b88af7e9",
+      "parsed_metrics": {
+        "source_file": "086S_EnterTWAS_MASTER_summary.txt",
+        "source_sha256": "ad8bc0b12d4652a8d4456c696cbb99489e8c4f6b482b26e768bebbc0b88af7e9",
+        "elapsed_seconds": null,
+        "qc_pass_traits": null,
+        "quarantined_traits": null,
+        "tower_cut_n_blocks": null,
+        "tower_cut_surviving_blocks": null,
+        "tower_cut_selected_pathways": null,
+        "tower_cut_high_pip_ge_080": null,
+        "alpha2_selective": null,
+        "verified_highlights": {
+          "only_high_pip_hit": "SCZ2026_EUR / KEGG_LTP_ALL (PIP=0.8253, Z_m2=+5.0038, noMHC=+5.0038, eta_1=0.1561, top_hub=MAPK3)",
+          "quarantined_sparse_trait": "FTD (n_shared=139, n_genes=2935, kappa=661.357, lambda_GC=5.0262)",
+          "deduplicated_tier1_trait": "ANX_STROM_2026 demoted to Tier3_DuplicateAudit (r=0.998731 vs ANX_CC across 16,254 shared genes)",
+          "cat0_cross_ancestry": {
+            "SCZ2026_EUR_vs_EAS": {
+              "kappa_anc": 0.4124,
+              "ci95": [
+                0.35136,
+                0.4823
+              ],
+              "status": "STRICT_CAT0_CONTRACTION"
+            },
+            "BIP_EUR_vs_EAS": {
+              "kappa_anc": 0.4067,
+              "ci95": [
+                0.28473,
+                0.46983
+              ],
+              "status": "STRICT_CAT0_CONTRACTION"
+            }
+          },
+          "top_independent_pan_psy_genes_count_in_top25": 14,
+          "chr3p21_ld_tagged_in_top25": 7,
+          "mhc_6p21_tagged_in_top25": 4
+        }
+      }
+    },
+    {
+      "cohort_id": "102AVD",
+      "title": "4-Disorder Psychiatric TWAS & CGR Glutamatergic Target Prioritization",
+      "drive_subdir": "102_CGR/102AvD_results",
+      "summary_filename": "102AvD_MASTER_summary.txt",
+      "primary_focus": "H1 vs H2 promotion pruning & H3 clinical/FAERS orthogonality",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    },
+    {
+      "cohort_id": "097AvC",
+      "title": "6-Region OCD & Anxiety Multi-Tissue Brain TWAS",
+      "drive_subdir": "097_OCD_ANX/097AvC_results",
+      "summary_filename": "097AvC_MASTER_summary.txt",
+      "primary_focus": "Frame-Perturb correlated 6-region meta-Z calibration & ACAT fallback",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    },
+    {
+      "cohort_id": "080JvF",
+      "title": "5-Ancestry Antipsychotic Metabolic & HDL Risk TWAS",
+      "drive_subdir": "080_Metabolic/080JvF_results",
+      "summary_filename": "080JvF_MASTER_summary.txt",
+      "primary_focus": "CAT(0) 5-ancestry kappa_anc contraction vs EUR-LD flatness",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    },
+    {
+      "cohort_id": "105AvA_E",
+      "title": "Transdiagnostic Glial Redox-Glutamate Spatial & Cell-Type Multi-Omics",
+      "drive_subdir": "105_Spatial_Glia/105AvC_results",
+      "summary_filename": "105AvC_MASTER_summary.txt",
+      "primary_focus": "Huber-Voronoi spatial/cell-type cis-weights & Pos-Split-A polarity cones",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    },
+    {
+      "cohort_id": "096AvAxA",
+      "title": "Tic Disorder & Polycomb Dense-Locus Fine-Mapping (SLC38A3)",
+      "drive_subdir": "096_Tic_Polycomb/096AvAxA_results",
+      "summary_filename": "096AvAxA_MASTER_summary.txt",
+      "primary_focus": "Tower-Cut credible-set causal isolation vs dense-LD bystander pruning",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    },
+    {
+      "cohort_id": "074DvB_F",
+      "title": "Schizophrenia-Atherosclerosis Overlap Across 6p21 MHC & Vascular Tissues",
+      "drive_subdir": "074_SCZ_Atherosclerosis/074DvB_results",
+      "summary_filename": "074DvB_MASTER_summary.txt",
+      "primary_focus": "MHC_6p21 firewall, CONE_DISCORDANCE quarantine, and blood-brain-artery polarity",
+      "status": "PENDING_DRIVE_EXECUTION",
+      "resolved_path": null,
+      "sha256": null,
+      "note": "Mount Google Drive in Colab and run cohort runner to populate immutable SHA256 ledger."
+    }
+  ]
+}

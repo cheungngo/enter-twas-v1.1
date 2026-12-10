@@ -37,7 +37,7 @@ from .ledger import DualLedgerExporter, LedgerRecord
 from .pipeline import EnterTWASPipeline, PipelineOutput
 from .io import harmonize_alleles, load_gwas_sumstats, load_ld_matrix, load_s2o_priors
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",

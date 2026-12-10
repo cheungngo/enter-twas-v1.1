@@ -1,0 +1,32 @@
+{
+  "seed": 2026,
+  "proofs": {
+    "thm1_operator_norm_ld_bound": {
+      "symbolic_neumann_sum": "-eps/(eps - 1)",
+      "numerical_trials": 500,
+      "violations": 0,
+      "max_lhs_over_rhs_ratio": 0.7899,
+      "verified": true
+    },
+    "thm2_paving_condition_monotonicity": {
+      "symbolic_derivative": "-(lmax - lmin)/(lmin*rho - lmin - rho)**2",
+      "numerical_trials": 2000,
+      "violations": 0,
+      "verified": true
+    },
+    "thm3_tower_cut_selective_fdr": {
+      "symbolic_bb_bound": "alpha2",
+      "mc_trials": 2000,
+      "target_alpha2": 0.05,
+      "empirical_selective_fdr": 0.0075,
+      "verified": true
+    },
+    "thm4_cat0_cn_inequality": {
+      "symbolic_flat_residual": "0",
+      "numerical_trials": 500,
+      "violations": 0,
+      "strict_cone_contraction_frac": 1.0,
+      "verified": true
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "gate": "Gate D: Mathematical & Ablation Audit",
+  "files": {
+    "ablation/gateD_ablation.csv": {
+      "sha256": "aa33af5e4175abf9e7302284d058693786912e43ac10ce3e3367679faa336e46",
+      "bytes": 1048
+    },
+    "ablation/gateD_ablation.json": {
+      "sha256": "44ca3ed43ec60459948807990b5210767d89ebcdc055aa52f6e0da689c11f339",
+      "bytes": 2760
+    },
+    "proofs/gateD_proof_verification.json": {
+      "sha256": "2cd924b6fa52fdb142c0166404f0a3e8b48f115eb4542540388d1a1501021c4b",
+      "bytes": 845
+    }
+  }
+}

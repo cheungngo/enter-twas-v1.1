@@ -1,0 +1,38 @@
+{
+  "source_file": "086S_EnterTWAS_MASTER_summary.txt",
+  "source_sha256": "ad8bc0b12d4652a8d4456c696cbb99489e8c4f6b482b26e768bebbc0b88af7e9",
+  "elapsed_seconds": null,
+  "qc_pass_traits": null,
+  "quarantined_traits": null,
+  "tower_cut_n_blocks": null,
+  "tower_cut_surviving_blocks": null,
+  "tower_cut_selected_pathways": null,
+  "tower_cut_high_pip_ge_080": null,
+  "alpha2_selective": null,
+  "verified_highlights": {
+    "only_high_pip_hit": "SCZ2026_EUR / KEGG_LTP_ALL (PIP=0.8253, Z_m2=+5.0038, noMHC=+5.0038, eta_1=0.1561, top_hub=MAPK3)",
+    "quarantined_sparse_trait": "FTD (n_shared=139, n_genes=2935, kappa=661.357, lambda_GC=5.0262)",
+    "deduplicated_tier1_trait": "ANX_STROM_2026 demoted to Tier3_DuplicateAudit (r=0.998731 vs ANX_CC across 16,254 shared genes)",
+    "cat0_cross_ancestry": {
+      "SCZ2026_EUR_vs_EAS": {
+        "kappa_anc": 0.4124,
+        "ci95": [
+          0.35136,
+          0.4823
+        ],
+        "status": "STRICT_CAT0_CONTRACTION"
+      },
+      "BIP_EUR_vs_EAS": {
+        "kappa_anc": 0.4067,
+        "ci95": [
+          0.28473,
+          0.46983
+        ],
+        "status": "STRICT_CAT0_CONTRACTION"
+      }
+    },
+    "top_independent_pan_psy_genes_count_in_top25": 14,
+    "chr3p21_ld_tagged_in_top25": 7,
+    "mhc_6p21_tagged_in_top25": 4
+  }
+}

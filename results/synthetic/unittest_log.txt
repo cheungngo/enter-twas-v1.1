@@ -1,0 +1,21 @@
+test_01_standing_bar_increment_and_missing_sentinel (test_enter_twas.TestEnterTWASv020.test_01_standing_bar_increment_and_missing_sentinel) ... ok
+test_02_sentinel_array_blocks_silent_zero_imputation (test_enter_twas.TestEnterTWASv020.test_02_sentinel_array_blocks_silent_zero_imputation) ... ok
+test_03_stage1_huber_voronoi_individual_and_spatial_weights (test_enter_twas.TestEnterTWASv020.test_03_stage1_huber_voronoi_individual_and_spatial_weights) ... ok
+test_04_stage1_summary_fista_with_missing_snps_and_l1000 (test_enter_twas.TestEnterTWASv020.test_04_stage1_summary_fista_with_missing_snps_and_l1000) ... ok
+test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm (test_enter_twas.TestEnterTWASv020.test_05_stage2_ld_audit_kriging_paving_stouffer_and_wpm) ... ok
+test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine (test_enter_twas.TestEnterTWASv020.test_06_stage3_cascade_commutant_isoforms_and_cone_quarantine) ... ok
+test_07_stage4_tower_cut_joint_susie_and_credible_sets (test_enter_twas.TestEnterTWASv020.test_07_stage4_tower_cut_joint_susie_and_credible_sets) ... ok
+test_08_stage5_cat0_flatness_contraction_and_trajectory (test_enter_twas.TestEnterTWASv020.test_08_stage5_cat0_flatness_contraction_and_trajectory) ... ok
+test_09_io_loaders_and_allele_harmonization (test_enter_twas.TestEnterTWASv020.test_09_io_loaders_and_allele_harmonization) ... ok
+test_10_end_to_end_pipeline_and_cli_demo_exports (test_enter_twas.TestEnterTWASv020.test_10_end_to_end_pipeline_and_cli_demo_exports) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.051s
+
+OK
+[enter-twas demo] Audited 10 genes -> /tmp/tmpnmte4ns4
+  - ledger_json: /tmp/tmpnmte4ns4/ledger.json
+  - ledger_genes_csv: /tmp/tmpnmte4ns4/ledger_genes.csv
+  - cache_manifest_json: /tmp/tmpnmte4ns4/cache_manifest.json
+  - deviations_md: /tmp/tmpnmte4ns4/DEVIATIONS.md
+  - master_summary_txt: /tmp/tmpnmte4ns4/MASTER_summary.txt

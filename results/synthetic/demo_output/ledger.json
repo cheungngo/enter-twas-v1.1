@@ -1,0 +1,231 @@
+{
+  "schema": "enter_twas.dual_ledger.v2",
+  "study_name": "Enter-TWAS-Demo",
+  "bar_increment": 0,
+  "generated_utc": "2026-12-10T06:21:05.246216+00:00",
+  "summary": {
+    "total_records": 10,
+    "tier_h1": 9,
+    "tier_h2": 1,
+    "tier_h3": 0,
+    "records_with_orthogonal_h3_evidence": 1
+  },
+  "records": [
+    {
+      "gene_id": "SLC38A3",
+      "tier": "H2",
+      "twas_z": 5.89985109885007,
+      "selective_fdr_pass": true,
+      "pip": 0.9251726383326441,
+      "f_stat": 36.5,
+      "pp_h4": 0.94,
+      "ld_epsilon_op": 0.0046871497485310104,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [
+        {
+          "drug_or_intervention": "Glutamine-transport modulator (demo)",
+          "source": "FAERS",
+          "safety_gate_passed": true,
+          "effect_summary": "No disproportionality signal in demo safety audit",
+          "disproportionality_ror": 0.92
+        }
+      ],
+      "notes": [
+        "Cleared H2 causal/coloc gate (H3 clinical remains orthogonal; BAR_INCREMENT=0)"
+      ]
+    },
+    {
+      "gene_id": "BYSTANDER_A",
+      "tier": "H1",
+      "twas_z": 0.4507714957552239,
+      "selective_fdr_pass": false,
+      "pip": 0.1077595653710941,
+      "f_stat": 22.0,
+      "pp_h4": 0.88,
+      "ld_epsilon_op": 0.0046871497485310104,
+      "cone_discordance": true,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Blocked by Pos-Split-A cone discordance"
+      ]
+    },
+    {
+      "gene_id": "NULL_G0_1",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G0_1 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G0_1 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G0_2",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G0_2 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G0_2 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G1_1",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G1_1 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G1_1 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G1_2",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G1_2 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G1_2 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G2_1",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G2_1 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G2_1 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G2_2",
+      "tier": "H1",
+      "twas_z": 0.0,
+      "selective_fdr_pass": false,
+      "pip": 0.0,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G2_2 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G2_2 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G3_1",
+      "tier": "H1",
+      "twas_z": 1.7010421725338247,
+      "selective_fdr_pass": false,
+      "pip": 0.23504529275789965,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G3_1 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G3_1 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0046871497485310104,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    },
+    {
+      "gene_id": "NULL_G3_2",
+      "tier": "H1",
+      "twas_z": 1.8183168707412278,
+      "selective_fdr_pass": false,
+      "pip": 0.25268782871674067,
+      "f_stat": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G3_2 lacks SMR F-stat"
+      },
+      "pp_h4": {
+        "sentinel": "MISSING_INSTRUMENT",
+        "detail": "NULL_G3_2 lacks Coloc PP.H4"
+      },
+      "ld_epsilon_op": 0.0046871497485310104,
+      "cone_discordance": false,
+      "kappa_anc": 0.3873772823778454,
+      "h3_clinical": [],
+      "notes": [
+        "Quarantined at H1: missing instrument or PIP (bot != 0.0)"
+      ]
+    }
+  ]
+}

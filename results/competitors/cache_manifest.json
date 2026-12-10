@@ -1,0 +1,13 @@
+{
+  "gate": "Gate B: Semi-Empirical Competitor Benchmarks",
+  "files": {
+    "gateB_competitors.json": {
+      "sha256": "c7d7569e2543d4a5984c440fe7018f6d8de5f57dcd4bb3a32e3d2e193acbef19",
+      "bytes": 4537
+    },
+    "gateB_competitors_table.csv": {
+      "sha256": "b66843534fb6bf49a2394888537157bc5406e46c9836bf47626847f716632cf9",
+      "bytes": 1350
+    }
+  }
+}
