@@ -1,5 +1,6 @@
-"""Enter-TWAS v1.0.0: Auditable, Zero-Imputation Multi-Omic TWAS Framework."""
+"""Enter-TWAS v1.1.0: Auditable, Zero-Imputation Multi-Omic TWAS Framework."""
 
+from .ast_guard import audit_package_ast, scan_file_for_silent_coercions
 from .cascade import BackwardIntertwinerCascade, CascadeResult, PooledConeResult
 from .cat0 import (
     CAT0AncestryCurvature,
@@ -9,6 +10,7 @@ from .cat0 import (
     cat0_orthant_distance,
     deattenuated_corr,
     log_brunn_minkowski_2anc,
+    signed_log_bm_concordance,
     sturm_frechet_mean,
 )
 from .finemap import BlockFineMapResult, CredibleSet, TowerCutJointSuSiE
@@ -18,15 +20,25 @@ from .io import (
     check_sample_complexity,
     harmonize_alleles,
     harmonize_weights,
+    load_fusion_weights,
     load_gwas_sumstats,
     load_ld_matrix,
+    load_predictdb_weights,
     load_s2o_priors,
 )
-from .ld_audit import FramePerturbLDMonitor, LDAuditResult, cauchy_acat, liji_effective_tests, twas_ld_sensitivity
-from .ledger import DualLedgerExporter, LedgerRecord
+from .ld_audit import (
+    FramePerturbLDMonitor,
+    LDAuditResult,
+    cauchy_acat,
+    detect_allele_swapped_snps,
+    liji_effective_tests,
+    twas_ld_sensitivity,
+)
+from .ledger import DualLedgerExporter, LedgerRecord, atomic_write_text
 from .pipeline import EnterTWASPipeline, PipelineOutput
 from .types import (
     BAR_INCREMENT,
+    EPISTEMIC_LOCK_STATEMENT,
     BiologicalCone,
     DocumentaryRubric,
     H3ClinicalEvidence,
@@ -35,26 +47,28 @@ from .types import (
     MaybeFloat,
     MissingReason,
     MissingSentinel,
+    RunConfig,
     SentinelArray,
     TypedEffect,
     is_missing,
+    lift,
 )
 from .weights import (
     CutoffCertificate,
     HuberVoronoiWeightFitter,
     WeightFitResult,
-    count_dispersion_weights,
-    huber_psi,
+    clipped_voronoi_weights,
+    cutoff_residual_sweep_refit,
     robust_mad_scale,
     score_l1000_reversal,
-    voronoi_spatial_weights,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",
     "BAR_INCREMENT",
+    "EPISTEMIC_LOCK_STATEMENT",
     "BiologicalCone",
     "DocumentaryRubric",
     "H3ClinicalEvidence",
@@ -63,20 +77,24 @@ __all__ = [
     "MaybeFloat",
     "MissingReason",
     "MissingSentinel",
+    "RunConfig",
     "SentinelArray",
     "TypedEffect",
     "is_missing",
+    "lift",
+    "audit_package_ast",
+    "scan_file_for_silent_coercions",
     "CutoffCertificate",
     "HuberVoronoiWeightFitter",
     "WeightFitResult",
-    "count_dispersion_weights",
-    "huber_psi",
+    "clipped_voronoi_weights",
+    "cutoff_residual_sweep_refit",
     "robust_mad_scale",
     "score_l1000_reversal",
-    "voronoi_spatial_weights",
     "FramePerturbLDMonitor",
     "LDAuditResult",
     "cauchy_acat",
+    "detect_allele_swapped_snps",
     "liji_effective_tests",
     "twas_ld_sensitivity",
     "BackwardIntertwinerCascade",
@@ -92,18 +110,22 @@ __all__ = [
     "cat0_orthant_distance",
     "deattenuated_corr",
     "log_brunn_minkowski_2anc",
+    "signed_log_bm_concordance",
     "sturm_frechet_mean",
     "GeneSetEngine",
     "GeneSetRecord",
     "DualLedgerExporter",
     "LedgerRecord",
+    "atomic_write_text",
     "EnterTWASPipeline",
     "PipelineOutput",
     "check_deletion_trace_overlap",
     "check_sample_complexity",
     "harmonize_alleles",
     "harmonize_weights",
+    "load_fusion_weights",
     "load_gwas_sumstats",
     "load_ld_matrix",
+    "load_predictdb_weights",
     "load_s2o_priors",
 ]

@@ -1,4 +1,4 @@
-"""Enter-TWAS v1.0.0 CLI: demo (true RSS noise), run --config, simulate (null/snp-only/gene-causal), verify-ledger."""
+"""Enter-TWAS v1.1.0 CLI: demo (true RSS noise), simulate (true R noise + optional finite-sample weights), verify-ledger (no assert)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,14 @@ import numpy as np
 from . import __version__
 from .ledger import DualLedgerExporter
 from .pipeline import EnterTWASPipeline
-from .types import BAR_INCREMENT, BiologicalCone, H3ClinicalEvidence, LDBlockInput, LedgerTier, TypedEffect
+from .types import (
+    BAR_INCREMENT,
+    BiologicalCone,
+    H3ClinicalEvidence,
+    LDBlockInput,
+    LedgerTier,
+    TypedEffect,
+)
 
 
 def _make_ar1_ld(p: int, rho: float = 0.75) -> np.ndarray:
@@ -22,7 +29,7 @@ def _make_ar1_ld(p: int, rho: float = 0.75) -> np.ndarray:
 
 
 def run_demo(out_dir: str, seed: int = 2026) -> int:
-    """Deterministic demo using true correlated RSS noise R^(1/2) eps (never i.i.d.)."""
+    """Deterministic demo using true correlated RSS noise N(0, R) (D6 fix: no R*0.15 or *0.4 scaling)."""
     rng = np.random.default_rng(seed)
     p = 20
     R = _make_ar1_ld(p, 0.75)
@@ -33,17 +40,18 @@ def run_demo(out_dir: str, seed: int = 2026) -> int:
     W1[12:18, 1] = [0.55, 0.45, 0.35, 0.25, 0.15, 0.10]
     W1[:, 0] /= np.sqrt(float(W1[:, 0] @ R @ W1[:, 0]))
     z1 = R @ (W1[:, 0] * 7.5) + rng.multivariate_normal(np.zeros(p), R)
-    blk1 = LDBlockInput("DEMO_BLK1_CAUSAL", z1, R, W1, ["G_CAUSAL", "G_BYSTANDER"], ld_null_emp=R, n_ref=500)
+    blk1 = LDBlockInput("DEMO_BLK1_CAUSAL", z1, R, W1, ["G_CAUSAL", "G_BYSTANDER"], ld_alt_panel=R, n_ref=500)
 
-    # Block 2: Pure null block (true correlated RSS noise)
+    # Block 2: Pure null block (true correlated RSS noise N(0, R), no artificial 0.4 damping)
     W2 = np.zeros((p, 2), dtype=float)
     W2[:6, 0] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
     W2[10:16, 1] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
-    z2 = rng.multivariate_normal(np.zeros(p), R) * 0.4
-    blk2 = LDBlockInput("DEMO_BLK2_NULL", z2, R, W2, ["G_NULL_A", "G_NULL_B"], ld_null_emp=R, n_ref=500)
+    z2 = rng.multivariate_normal(np.zeros(p), R)
+    blk2 = LDBlockInput("DEMO_BLK2_NULL", z2, R, W2, ["G_NULL_A", "G_NULL_B"], ld_alt_panel=R, n_ref=500)
 
     cone_brain = BiologicalCone("CNS-cortex", "eQTL", "adult", "disease-liability", uberon_id="UBERON:0000956")
     cone_blood = BiologicalCone("whole-blood", "pQTL", "adult", "disease-liability", uberon_id="UBERON:0000178")
+    blk1.gene_cones = {"G_CAUSAL": cone_brain, "G_BYSTANDER": cone_brain}
 
     pipe = EnterTWASPipeline()
     out = pipe.run(
@@ -52,16 +60,16 @@ def run_demo(out_dir: str, seed: int = 2026) -> int:
         gene_pph4={"G_CAUSAL": 0.94, "G_BYSTANDER": 0.12, "G_NULL_A": 0.95, "G_NULL_B": 0.05},
         gene_layer_effects={
             "G_CAUSAL": {
-                "eQTL": TypedEffect("G_CAUSAL", 0.45, 0.08, 1e-8, cone_brain),
-                "pQTL_blood": TypedEffect("G_CAUSAL", -0.30, 0.09, 1e-3, cone_blood),  # monotone quarantine!
+                "eQTL": TypedEffect("G_CAUSAL", 0.45, 0.08, 1e-8, cone_brain, variant_id="rs1", effect_allele="A", other_allele="G", layer="eQTL"),
+                "pQTL_blood": TypedEffect("G_CAUSAL", -0.30, 0.09, 1e-3, cone_blood, variant_id="rs1", effect_allele="A", other_allele="G", layer="pQTL"),
             }
         },
         gene_h3_clinical={
-            "G_CAUSAL": [H3ClinicalEvidence("DemoCompound", "LINCS", "reversal", "Orthogonal H3 note", "preclinical")]
+            "G_CAUSAL": [H3ClinicalEvidence("G_CAUSAL", "LINCS", "DemoCompound", "Orthogonal H3 preclinical note")]
         },
         gene_sets={"DEMO_PATHWAY": ["G_CAUSAL", "G_BYSTANDER", "G_NULL_A", "G_NULL_B"]},
         output_dir=out_dir,
-        study_name="Enter-TWAS-v1.0.0-Demo",
+        study_name="Enter-TWAS-v1.1.0-Demo",
     )
     print(f"[enter-twas v{__version__} demo] Audited {len(out.ledger_records)} genes -> {out_dir}")
     for k, v in out.exported_files.items():
@@ -69,12 +77,28 @@ def run_demo(out_dir: str, seed: int = 2026) -> int:
     return 0
 
 
-def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026) -> int:
-    """Built-in calibration harness: null (lambda_GC & H2 FP), snp-only (gene PIP < 5%), gene-causal."""
+def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026, estimated_weights: bool = False) -> int:
+    """Calibration simulation harness using true RSS noise covariance R (D6 fix)."""
     rng = np.random.default_rng(seed)
     p = 20
     R = _make_ar1_ld(p, 0.75)
     pipe = EnterTWASPipeline()
+
+    def _maybe_est_weights(W_true: np.ndarray, n_eqtl: int = 400) -> np.ndarray:
+        if not estimated_weights:
+            return W_true
+        # Simulate finite-sample eQTL weight estimation noise
+        W_hat = np.zeros_like(W_true)
+        L_chol = np.linalg.cholesky(R + 1e-6 * np.eye(p))
+        for j in range(W_true.shape[1]):
+            X_eq = rng.standard_normal((n_eqtl, p)) @ L_chol.T
+            y_eq = X_eq @ W_true[:, j] + rng.normal(0.0, 1.0, size=n_eqtl)
+            res = pipe.weight_fitter.fit_individual(X_eq, y_eq, run_cv=False)
+            if isinstance(res.weights, np.ndarray) and float(np.linalg.norm(res.weights)) > 1e-8:
+                W_hat[:, j] = res.weights
+            else:
+                W_hat[:, j] = W_true[:, j]
+        return W_hat
 
     if mode == "null":
         blocks = []
@@ -83,14 +107,15 @@ def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026) -> int:
             W = np.zeros((p, 2), dtype=float)
             W[:5, 0] = rng.normal(0.5, 0.15, size=5)
             W[10:15, 1] = rng.normal(0.5, 0.15, size=5)
+            W_use = _maybe_est_weights(W)
             z = rng.multivariate_normal(np.zeros(p), R)
             g0, g1 = f"NULL_{b}_G0", f"NULL_{b}_G1"
-            blocks.append(LDBlockInput(f"NULL_{b}", z, R, W, [g0, g1], ld_null_emp=R, n_ref=500))
+            blocks.append(LDBlockInput(f"NULL_{b}", z, R, W_use, [g0, g1], ld_alt_panel=R, n_ref=500))
             f_map[g0] = f_map[g1] = 25.0
         out = pipe.run(blocks=blocks, gene_f_stats=f_map)
         zs = [float(r.twas_z) for r in out.ledger_records if isinstance(r.twas_z, float)]
-        lam_gc = float(np.median(np.array(zs) ** 2) / 0.4549364)
-        h2_fp = sum(1 for r in out.ledger_records if r.tier == LedgerTier.H2_FINEMAP_COLOC)
+        lam_gc = float(np.median(np.array(zs) ** 2) / 0.4549364231195728)
+        h2_fp = sum(1 for r in out.ledger_records if r.tier in (LedgerTier.H2_FINEMAPPED, LedgerTier.H2_FINEMAP_COLOC))
         print(f"[simulate --mode null] n_genes={len(zs)} | lambda_GC={lam_gc:.3f} | H2_FP={h2_fp}/{len(zs)}")
         return 0
 
@@ -98,11 +123,12 @@ def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026) -> int:
         spurious_gene = 0
         for b in range(n_rep):
             W = np.zeros((p, 2), dtype=float)
-            W[0:5, 0] = [0.5, 0.4, 0.3, 0.2, 0.1]  # tags SNP 0, NOT causal
+            W[0:5, 0] = [0.5, 0.4, 0.3, 0.2, 0.1]
             W[10:15, 1] = [0.5, 0.4, 0.3, 0.2, 0.1]
-            # True signal is SNP 0 alone!
-            z = R[:, 0] * 8.0 + rng.multivariate_normal(np.zeros(p), R * 0.15)
-            blk = LDBlockInput(f"SNP_{b}", z, R, W, ["G_TAG", "G_NULL"], ld_null_emp=R, n_ref=500)
+            W_use = _maybe_est_weights(W)
+            # True RSS noise N(0, R) (not R * 0.15!)
+            z = R[:, 0] * 8.0 + rng.multivariate_normal(np.zeros(p), R)
+            blk = LDBlockInput(f"SNP_{b}", z, R, W_use, ["G_TAG", "G_NULL"], ld_alt_panel=R, n_ref=500)
             res = pipe.finemapper.run_genome_wide([blk])[0]
             pip_g = res.gene_pips["G_TAG"]
             if isinstance(pip_g, float) and pip_g >= 0.80:
@@ -117,8 +143,10 @@ def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026) -> int:
         W[:6, 0] = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
         W[12:18, 1] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
         W[:, 0] /= np.sqrt(float(W[:, 0] @ R @ W[:, 0]))
-        z = R @ (W[:, 0] * 7.5) + rng.multivariate_normal(np.zeros(p), R * 0.20)
-        blk = LDBlockInput(f"GENE_{b}", z, R, W, ["G_CAUSAL", "G_NULL"], ld_null_emp=R, n_ref=500)
+        W_use = _maybe_est_weights(W)
+        # True RSS noise N(0, R) (not R * 0.20!)
+        z = R @ (W[:, 0] * 7.5) + rng.multivariate_normal(np.zeros(p), R)
+        blk = LDBlockInput(f"GENE_{b}", z, R, W_use, ["G_CAUSAL", "G_NULL"], ld_alt_panel=R, n_ref=500)
         res = pipe.finemapper.run_genome_wide([blk])[0]
         pip_g = res.gene_pips["G_CAUSAL"]
         if isinstance(pip_g, float) and pip_g >= 0.80:
@@ -128,17 +156,48 @@ def run_simulate(mode: str, n_rep: int = 40, seed: int = 2026) -> int:
 
 
 def run_verify_ledger(ledger_dir: str) -> int:
-    """Re-hash ledger files against cache_manifest.json and verify BAR_INCREMENT == 0."""
+    """G1 fix: Verify SHA256 manifest and BAR_INCREMENT==0 using explicit checks (never assert; safe under python -O)."""
     d = Path(ledger_dir)
-    manifest = json.loads((d / "cache_manifest.json").read_text(encoding="utf-8"))
-    ledger = json.loads((d / "ledger.json").read_text(encoding="utf-8"))
-    assert ledger["bar_increment"] == BAR_INCREMENT == 0, "BAR_INCREMENT invariant violated!"
-    for fname, info in manifest["files"].items():
+    manifest_path = d / "cache_manifest.json"
+    ledger_path = d / "ledger.json"
+
+    if not manifest_path.exists():
+        print(f"[verify-ledger] FAILED: missing {manifest_path}")
+        return 1
+    if not ledger_path.exists():
+        print(f"[verify-ledger] FAILED: missing {ledger_path}")
+        return 1
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+
+    if ledger.get("bar_increment") != BAR_INCREMENT or BAR_INCREMENT != 0:
+        print(f"[verify-ledger] FAILED: BAR_INCREMENT invariant violated ({ledger.get('bar_increment')}).")
+        return 1
+
+    if manifest.get("config_sha256") != ledger.get("config_sha256"):
+        print("[verify-ledger] FAILED: config_sha256 mismatch between manifest and ledger.json.")
+        return 1
+
+    n_verified = 0
+    for fname, info in manifest.get("files", {}).items():
+        status = info.get("status", "PINNED_MATCH")
+        if status == "PENDING_EXTERNAL":
+            continue
         fp = d / fname
-        if fp.exists():
-            actual = DualLedgerExporter.sha256_file(fp)
-            assert actual == info["sha256"], f"SHA256 mismatch for {fname}: {actual} != {info['sha256']}"
-    print(f"[verify-ledger] PASSED ({len(manifest['files'])} SHA256 hashes verified, BAR_INCREMENT=0).")
+        if not fp.exists():
+            # External inputs recorded under external/<name> are not in output dir; only fail on missing OUTPUT/local files
+            if info.get("role", "OUTPUT") == "OUTPUT":
+                print(f"[verify-ledger] FAILED: manifest output file missing: {fname}")
+                return 1
+            continue
+        actual = DualLedgerExporter.sha256_file(fp)
+        if actual != info.get("sha256"):
+            print(f"[verify-ledger] FAILED: SHA256 mismatch for {fname}: {actual} != {info.get('sha256')}")
+            return 1
+        n_verified += 1
+
+    print(f"[verify-ledger] PASSED ({n_verified} SHA256 hashes verified, BAR_INCREMENT=0).")
     return 0
 
 
@@ -154,6 +213,7 @@ def main() -> int:
     p_sim.add_argument("--mode", choices=["null", "snp-only", "gene-causal"], default="null")
     p_sim.add_argument("--n-rep", type=int, default=40)
     p_sim.add_argument("--seed", type=int, default=2026)
+    p_sim.add_argument("--estimated-weights", action="store_true", help="Estimate weights from finite-sample eQTL panel")
 
     p_ver = sub.add_parser("verify-ledger", help="Verify SHA256 manifest and BAR_INCREMENT invariant")
     p_ver.add_argument("dir", help="Directory containing ledger.json and cache_manifest.json")
@@ -162,7 +222,7 @@ def main() -> int:
     if args.cmd == "demo":
         return run_demo(args.out, seed=args.seed)
     if args.cmd == "simulate":
-        return run_simulate(args.mode, n_rep=args.n_rep, seed=args.seed)
+        return run_simulate(args.mode, n_rep=args.n_rep, seed=args.seed, estimated_weights=args.estimated_weights)
     if args.cmd == "verify-ledger":
         return run_verify_ledger(args.dir)
     return 1

@@ -1,25 +1,24 @@
-"""Stage 5: Deattenuated Cross-Ancestry Correlation (Primary), 2-Ancestry Log-BM & Experimental CAT(0) (v1.0.0).
+"""Stage 5: Deattenuated Cross-Ancestry Correlation (Primary), Signed 2-Ancestry Log-BM & Experimental CAT(0) (v1.1.0).
 
-Key v1.0.0 upgrades:
-  - Primary metric: measurement-error-aware deattenuated cross-ancestry correlation
-    (deattenuated_corr) + concordant sign test on jointly significant genes.
-  - 2-Ancestry Log-Brunn-Minkowski (OpenAI Family 091) & Directional Ballisticity (Family 220)
-    support 2-ancestry pairs (e.g. EUR-EAS, EUR-AFR) cleanly without returning None.
-  - Experimental CAT(0) orthant-cone geometry (experimental_cat0) normalizes profiles to unit
-    norm (removing sample-size sqrt(N) confounding), averages symmetrically across all reference
-    choices (removing EUR asymmetry), sets max_cn_residual=None when not computed, and is strictly
-    labeled experimental (never a PASS/FAIL ledger gate).
+Upgrades for v1.1.0:
+  - §4.5: Unclipped deattenuated correlation + block-jackknife 95% CI + MissingSentinel
+          when signal-variance denominator <= 0 (never silent None or 0.0).
+  - D3: Fixes sign-blind Log-Brunn-Minkowski bug via signed_log_bm_concordance so opposite
+        profiles (u vs -u) yield maximum divergence (1.0) rather than 0.0.
+  - D1: Detects degenerate distinct-orthant unit-vector wedges (all pairwise distances == 2.0,
+        where kappa_anc trivially equals 2/3) and returns status='DEGENERATE_ORTHANT_WEDGE'
+        with kappa_anc_mean=MissingSentinel(DEGENERATE_GEOMETRY).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.stats import binomtest
 
-from .types import DocumentaryRubric
+from .types import DocumentaryRubric, MaybeFloat, MissingReason, MissingSentinel
 
 
 def deattenuated_corr(
@@ -27,67 +26,145 @@ def deattenuated_corr(
     se_a: np.ndarray,
     beta_b: np.ndarray,
     se_b: np.ndarray,
-) -> Dict[str, Optional[float]]:
-    """Measurement-error-corrected cross-ancestry effect correlation & jointly-significant sign test."""
+    block_ids: Optional[Sequence[Any]] = None,
+    n_jackknife_blocks: int = 10,
+) -> Dict[str, Any]:
+    """Measurement-error-corrected cross-ancestry effect correlation (unclipped) with
+    block-jackknife 95% CI and jointly significant sign test."""
     ba = np.asarray(beta_a, dtype=float)
     sa = np.asarray(se_a, dtype=float)
     bb = np.asarray(beta_b, dtype=float)
     sb = np.asarray(se_b, dtype=float)
-    if ba.size < 3:
-        return {"r_deattenuated": None, "r_raw": None, "sign_concordance": None, "sign_p": None, "n_joint_sig": 0}
-    va = float(np.var(ba, ddof=1) - np.mean(sa ** 2))
-    vb = float(np.var(bb, ddof=1) - np.mean(sb ** 2))
-    cov_ab = float(np.cov(ba, bb, ddof=1)[0, 1])
-    r_raw = float(np.corrcoef(ba, bb)[0, 1]) if np.std(ba) > 1e-12 and np.std(bb) > 1e-12 else 0.0
-    if va <= 1e-12 or vb <= 1e-12:
-        r_deatt = None
+    n = ba.size
+    if n < 3 or sa.size != n or bb.size != n or sb.size != n:
+        na = MissingSentinel(MissingReason.INVALID_INPUT, "deattenuated_corr requires >= 3 matched genes")
+        return {
+            "r_deattenuated": na,
+            "r_deattenuated_ci95": None,
+            "r_raw": na,
+            "sign_concordance": na,
+            "sign_p": na,
+            "n_joint_sig": 0,
+            "n_genes": int(n),
+        }
+
+    def _compute_r(xa: np.ndarray, s_a: np.ndarray, xb: np.ndarray, s_b: np.ndarray) -> MaybeFloat:
+        if xa.size < 3:
+            return MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "fewer than 3 genes in jackknife fold")
+        va = float(np.var(xa, ddof=1) - np.mean(s_a ** 2))
+        vb = float(np.var(xb, ddof=1) - np.mean(s_b ** 2))
+        if va <= 1e-12 or vb <= 1e-12:
+            return MissingSentinel(
+                MissingReason.DEGENERATE_GEOMETRY,
+                f"non-positive deattenuated variance (va={va:.3e}, vb={vb:.3e})",
+            )
+        cov_ab = float(np.cov(xa, xb, ddof=1)[0, 1])
+        return float(cov_ab / np.sqrt(va * vb))
+
+    r_raw: MaybeFloat
+    if float(np.std(ba)) > 1e-12 and float(np.std(bb)) > 1e-12:
+        r_raw = float(np.corrcoef(ba, bb)[0, 1])
     else:
-        r_deatt = float(np.clip(cov_ab / np.sqrt(va * vb), -1.0, 1.0))
+        r_raw = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero variance in raw betas")
+
+    r_deatt = _compute_r(ba, sa, bb, sb)
+
+    # Block-jackknife 95% CI for r_deattenuated
+    ci95: Optional[Tuple[float, float]] = None
+    if not isinstance(r_deatt, MissingSentinel) and n >= 6:
+        if block_ids is not None and len(block_ids) == n:
+            uniq = list(dict.fromkeys(block_ids))
+            groups = [np.array([i for i, b in enumerate(block_ids) if b == u], dtype=int) for u in uniq]
+        else:
+            k_blk = min(max(n_jackknife_blocks, 3), n // 2)
+            groups = [arr for arr in np.array_split(np.arange(n), k_blk) if arr.size > 0]
+
+        jk_vals: List[float] = []
+        for g_idx in groups:
+            mask = np.ones(n, dtype=bool)
+            mask[g_idx] = False
+            if int(np.sum(mask)) >= 3:
+                rj = _compute_r(ba[mask], sa[mask], bb[mask], sb[mask])
+                if not isinstance(rj, MissingSentinel) and np.isfinite(rj):
+                    jk_vals.append(float(rj))
+        if len(jk_vals) >= 3:
+            m_jk = len(jk_vals)
+            arr_jk = np.asarray(jk_vals, dtype=float)
+            mean_jk = float(np.mean(arr_jk))
+            se_jk = float(np.sqrt(((m_jk - 1.0) / m_jk) * np.sum((arr_jk - mean_jk) ** 2)))
+            ci95 = (float(r_deatt - 1.96 * se_jk), float(r_deatt + 1.96 * se_jk))
 
     # Sign test on genes with |Z| >= 1.96 in both ancestries
     za = np.abs(ba / np.maximum(sa, 1e-12))
     zb = np.abs(bb / np.maximum(sb, 1e-12))
     sig_mask = (za >= 1.96) & (zb >= 1.96)
     n_sig = int(np.sum(sig_mask))
+    sign_conc: MaybeFloat
+    sign_p: MaybeFloat
     if n_sig >= 1:
         n_conc = int(np.sum(np.sign(ba[sig_mask]) == np.sign(bb[sig_mask])))
         sign_conc = float(n_conc / n_sig)
         sign_p = float(binomtest(n_conc, n_sig, p=0.5, alternative="greater").pvalue)
     else:
-        sign_conc = None
-        sign_p = None
+        sign_conc = MissingSentinel(MissingReason.NOT_EVALUATED, "no jointly significant genes (|Z|>=1.96)")
+        sign_p = MissingSentinel(MissingReason.NOT_EVALUATED, "no jointly significant genes (|Z|>=1.96)")
+
     return {
         "r_deattenuated": r_deatt,
+        "r_deattenuated_ci95": ci95,
         "r_raw": r_raw,
         "sign_concordance": sign_conc,
         "sign_p": sign_p,
         "n_joint_sig": n_sig,
+        "n_genes": int(n),
     }
 
 
-def log_brunn_minkowski_2anc(
+def signed_log_bm_concordance(
     prof_a: np.ndarray,
     prof_b: np.ndarray,
-) -> Dict[str, float]:
-    """OpenAI Family 091 & 220: 2-ancestry Log-Brunn-Minkowski volume contraction & directional ballisticity."""
+) -> Dict[str, Any]:
+    """D3 fix: Sign-sensitive 2-ancestry geometric-mean concordance & directional ballisticity.
+
+    Unlike the v1.0.0 sign-blind L2 norm (which mapped u and -u to 0.0 contraction),
+    signed_overlap = sum(sign(ua_i * ub_i) * sqrt(|ua_i * ub_i|)) in [-1, 1]:
+      - Identical unit vectors: signed_overlap = +1.0, log_bm_contraction = 0.0
+      - Orthogonal unit vectors: signed_overlap = 0.0, log_bm_contraction = 1.0
+      - Opposite unit vectors (u vs -u): signed_overlap = -1.0, log_bm_contraction = 1.0
+    """
     a = np.asarray(prof_a, dtype=float)
     b = np.asarray(prof_b, dtype=float)
     na = float(np.linalg.norm(a))
     nb = float(np.linalg.norm(b))
-    if na < 1e-12 or nb < 1e-12:
-        return {"log_bm_contraction": 0.0, "ballistic_alignment": 0.0}
+    if na < 1e-12 or nb < 1e-12 or a.size != b.size:
+        na_s = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero-norm or mismatched ancestry profile")
+        return {
+            "log_bm_contraction": na_s,
+            "signed_overlap": na_s,
+            "ballistic_alignment": na_s,
+            "cosine_similarity": na_s,
+        }
     ua, ub = a / na, b / nb
-    # Geometric-mean magnitude overlap (Log-Brunn-Minkowski 1/2-blend)
-    gm_norm = float(np.linalg.norm(np.sqrt(np.abs(ua) * np.abs(ub)) * np.sign(ua + ub)))
-    cos_sim = float(np.dot(ua, ub))
-    # Ballisticity: fraction of top-energy coordinates aligned in direction
-    top_mask = (np.abs(ua) + np.abs(ub)) >= np.median(np.abs(ua) + np.abs(ub))
+    prod_sign = np.sign(ua) * np.sign(ub)
+    signed_overlap = float(np.sum(prod_sign * np.sqrt(np.abs(ua) * np.abs(ub))))
+    signed_overlap = float(np.clip(signed_overlap, -1.0, 1.0))
+    # Contraction = 0 for identical, 1 for orthogonal or opposite
+    contraction = float(np.clip(1.0 - max(0.0, signed_overlap), 0.0, 1.0))
+    cos_sim = float(np.clip(np.dot(ua, ub), -1.0, 1.0))
+
+    energy = np.abs(ua) + np.abs(ub)
+    top_mask = energy >= float(np.median(energy))
     ballistic = float(np.mean(np.sign(ua[top_mask]) == np.sign(ub[top_mask]))) if np.any(top_mask) else 0.0
     return {
-        "log_bm_contraction": float(max(0.0, 1.0 - gm_norm)),
+        "log_bm_contraction": contraction,
+        "signed_overlap": signed_overlap,
         "ballistic_alignment": ballistic,
         "cosine_similarity": cos_sim,
     }
+
+
+# Backward-compatible alias
+log_brunn_minkowski_2anc = signed_log_bm_concordance
 
 
 def _same_orthant(u: np.ndarray, v: np.ndarray, tol: float = 1e-12) -> bool:
@@ -132,20 +209,19 @@ def sturm_frechet_mean(profiles: List[np.ndarray], n_sweeps: int = 20, tol: floa
 class CrossAncestryResult:
     """Output of Stage 5 cross-ancestry concordance & experimental CAT(0) diagnostic."""
 
-    status: str  # "OK", "TWO_ANCESTRY_LOG_BM", "DEGENERATE_IDENTICAL", "INSUFFICIENT_PROFILES"
+    status: str  # "OK", "TWO_ANCESTRY_SIGNED_LOG_BM", "DEGENERATE_IDENTICAL", "DEGENERATE_ORTHANT_WEDGE", "INSUFFICIENT_PROFILES"
     n_ancestries: int
-    kappa_anc_mean: Optional[float]  # experimental CAT(0), symmetric over all refs
+    kappa_anc_mean: MaybeFloat
     kappa_anc_ci95: Optional[Tuple[float, float]]
-    max_cn_residual: Optional[float]
-    mean_frechet_distance: Optional[float]
-    two_ancestry_log_bm: Optional[Dict[str, float]]
-    deattenuated_pairs: Dict[str, Dict[str, Optional[float]]]
+    max_cn_residual: MaybeFloat
+    mean_frechet_distance: MaybeFloat
+    two_ancestry_log_bm: Optional[Dict[str, Any]]
+    deattenuated_pairs: Dict[str, Dict[str, Any]]
     same_orthant_flat: bool
     rubric: DocumentaryRubric
 
-    # Backward-compatible aliases for v0.4.0 callers
     @property
-    def bootstrap_dispersion(self) -> Optional[float]:
+    def bootstrap_dispersion(self) -> MaybeFloat:
         return self.mean_frechet_distance
 
     @property
@@ -153,12 +229,11 @@ class CrossAncestryResult:
         return self.same_orthant_flat
 
 
-# Backward-compatible alias
 CAT0CurvatureResult = CrossAncestryResult
 
 
 class CAT0AncestryCurvature:
-    """Stage 5 cross-ancestry analyzer (primary: deattenuated corr + 2-anc Log-BM; experimental: symmetric CAT(0))."""
+    """Stage 5 cross-ancestry analyzer (primary: deattenuated corr + signed 2-anc Log-BM; experimental: symmetric CAT(0))."""
 
     @staticmethod
     def _cn_kappa_triple(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> Tuple[float, float]:
@@ -182,31 +257,31 @@ class CAT0AncestryCurvature:
         seed: int = 2026,
         normalize_profiles: bool = True,
     ) -> CrossAncestryResult:
-        """Compute primary deattenuated correlation, 2-ancestry Log-BM, and symmetric experimental CAT(0)."""
+        """Compute primary deattenuated correlation, signed 2-ancestry Log-BM, and experimental CAT(0)."""
         keys = sorted(ancestry_profiles.keys())
         K = len(keys)
         if K < 2:
+            na = MissingSentinel(MissingReason.NOT_EVALUATED, f"K={K} < 2 ancestries")
             return CrossAncestryResult(
                 status="INSUFFICIENT_PROFILES",
                 n_ancestries=K,
-                kappa_anc_mean=None,
+                kappa_anc_mean=na,
                 kappa_anc_ci95=None,
-                max_cn_residual=None,
-                mean_frechet_distance=None,
+                max_cn_residual=na,
+                mean_frechet_distance=na,
                 two_ancestry_log_bm=None,
                 deattenuated_pairs={},
                 same_orthant_flat=True,
                 rubric=DocumentaryRubric(
-                    observed_metric=f"K={K} ancestries",
-                    declared_model="Stage 5 Cross-Ancestry Module",
-                    refusal_phrase="Requires >= 2 ancestries for Log-BM / deattenuated correlation.",
-                    separation_edge="VPVNP-CAT0-Price-A / Oai 091",
+                    claim_scope="Stage 5 cross-ancestry concordance",
+                    assumptions="Requires >= 2 ancestry profiles.",
+                    failure_mode="INSUFFICIENT_PROFILES: emits MissingSentinel.",
+                    evidence_tier="DIAGNOSTIC_ONLY",
                 ),
             )
 
         raw_vecs = [np.asarray(ancestry_profiles[k], dtype=float) for k in keys]
-        # Pairwise deattenuated correlation if SEs supplied
-        deatt: Dict[str, Dict[str, Optional[float]]] = {}
+        deatt: Dict[str, Dict[str, Any]] = {}
         if ancestry_ses:
             for i in range(K):
                 for j in range(i + 1, K):
@@ -217,56 +292,87 @@ class CAT0AncestryCurvature:
                             raw_vecs[j], np.asarray(ancestry_ses[kb], dtype=float),
                         )
 
-        # Normalize to unit norm to remove GWAS sqrt(N) sample-size confounding
         vecs = []
         for v in raw_vecs:
             nv = float(np.linalg.norm(v))
             vecs.append(v / nv if (normalize_profiles and nv > 1e-12) else v.copy())
 
-        # Pairwise 2-ancestry Log-Brunn-Minkowski (Family 091) & ballisticity (Family 220)
-        log_bm = log_brunn_minkowski_2anc(vecs[0], vecs[1])
+        log_bm = signed_log_bm_concordance(vecs[0], vecs[1])
 
         if K == 2:
+            na_cat = MissingSentinel(MissingReason.NOT_EVALUATED, "CAT(0) triple curvature requires K >= 3")
             return CrossAncestryResult(
-                status="TWO_ANCESTRY_LOG_BM",
+                status="TWO_ANCESTRY_SIGNED_LOG_BM",
                 n_ancestries=2,
-                kappa_anc_mean=None,
+                kappa_anc_mean=na_cat,
                 kappa_anc_ci95=None,
-                max_cn_residual=None,
+                max_cn_residual=na_cat,
                 mean_frechet_distance=float(cat0_orthant_distance(vecs[0], vecs[1]) / 2.0),
                 two_ancestry_log_bm=log_bm,
                 deattenuated_pairs=deatt,
                 same_orthant_flat=_same_orthant(vecs[0], vecs[1]),
                 rubric=DocumentaryRubric(
-                    observed_metric=f"log_bm_contraction={log_bm['log_bm_contraction']:.4f}, ballistic={log_bm['ballistic_alignment']:.3f}",
-                    declared_model="2-Ancestry Log-Brunn-Minkowski (Oai 091) & Ballisticity (Oai 220)",
-                    refusal_phrase="Geometric diagnostic only; does not establish causal variant sharing.",
-                    separation_edge="Oai 091 / Oai 220 / VPVNP-HostCoupling-A",
+                    claim_scope="2-ancestry signed Log-BM concordance & deattenuated correlation",
+                    assumptions="Matched gene ordering; unit-norm profiles for Log-BM.",
+                    failure_mode="Diagnostic only; does not prove shared causal variants.",
+                    evidence_tier="DIAGNOSTIC_ONLY",
                 ),
             )
 
         # Check identical profiles (degenerate)
         max_pair_diff = max(float(np.linalg.norm(vecs[i] - vecs[j])) for i in range(K) for j in range(i + 1, K))
         if max_pair_diff < 1e-10:
+            na_deg = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "identical normalized profiles")
             return CrossAncestryResult(
                 status="DEGENERATE_IDENTICAL",
                 n_ancestries=K,
-                kappa_anc_mean=None,
+                kappa_anc_mean=na_deg,
                 kappa_anc_ci95=None,
-                max_cn_residual=None,
+                max_cn_residual=na_deg,
                 mean_frechet_distance=0.0,
                 two_ancestry_log_bm=log_bm,
                 deattenuated_pairs=deatt,
                 same_orthant_flat=True,
                 rubric=DocumentaryRubric(
-                    observed_metric="identical normalized profiles",
-                    declared_model="Experimental CAT(0) Orthant-Cone Diagnostic",
-                    refusal_phrase="Identical profiles have zero geodesic diameter; kappa_anc is undefined (None).",
-                    separation_edge="VPVNP-CAT0-Price-A degenerate guard",
+                    claim_scope="Experimental CAT(0) orthant-cone diagnostic",
+                    assumptions="Distinct non-zero profiles across >= 3 ancestries.",
+                    failure_mode="DEGENERATE_IDENTICAL: zero geodesic diameter.",
+                    evidence_tier="EXPERIMENTAL_DIAGNOSTIC",
                 ),
             )
 
-        # Symmetric experimental CAT(0): average over ALL distinct ordered triples (r, i, j)
+        # D1 guard: Detect degenerate distinct-orthant unit-vector wedge where ALL pairwise
+        # distances equal ||u|| + ||v|| (= 2.0 for unit vectors), forcing kappa_anc == 2/3 identically.
+        if normalize_profiles:
+            pair_dists = [
+                cat0_orthant_distance(vecs[i], vecs[j])
+                for i in range(K)
+                for j in range(i + 1, K)
+            ]
+            if all(abs(d - 2.0) < 1e-9 for d in pair_dists):
+                na_wedge = MissingSentinel(
+                    MissingReason.DEGENERATE_GEOMETRY,
+                    "all pairwise orthant distances equal 2.0 (distinct-orthant unit wedge -> trivial kappa=2/3)",
+                )
+                return CrossAncestryResult(
+                    status="DEGENERATE_ORTHANT_WEDGE",
+                    n_ancestries=K,
+                    kappa_anc_mean=na_wedge,
+                    kappa_anc_ci95=None,
+                    max_cn_residual=na_wedge,
+                    mean_frechet_distance=1.0,
+                    two_ancestry_log_bm=log_bm,
+                    deattenuated_pairs=deatt,
+                    same_orthant_flat=False,
+                    rubric=DocumentaryRubric(
+                        claim_scope="Experimental CAT(0) orthant-cone diagnostic",
+                        assumptions="Requires at least one pair sharing an orthant to avoid trivial 2/3 wedge.",
+                        failure_mode="DEGENERATE_ORTHANT_WEDGE: distinct-orthant unit vectors collapse kappa to 2/3.",
+                        evidence_tier="EXPERIMENTAL_DIAGNOSTIC",
+                    ),
+                )
+
+        # Symmetric experimental CAT(0): average over all distinct ordered triples (r, i, j)
         kappas: List[float] = []
         residuals: List[float] = []
         for r in range(K):
@@ -318,9 +424,9 @@ class CAT0AncestryCurvature:
             deattenuated_pairs=deatt,
             same_orthant_flat=same_orth,
             rubric=DocumentaryRubric(
-                observed_metric=f"experimental_kappa_anc={kappa_mean:.4f}, same_orthant={same_orth}",
-                declared_model="Experimental Symmetric CAT(0) Orthant-Cone Diagnostic (unit-norm profiles)",
-                refusal_phrase="Experimental geometric diagnostic only; not a causal test or ledger promotion gate.",
-                separation_edge="VPVNP-CAT0-Price-A / Chrono-Diamond-Transfer-A",
+                claim_scope="Experimental symmetric CAT(0) orthant-cone diagnostic",
+                assumptions="Unit-norm profiles across >= 3 ancestries; non-degenerate orthant geometry.",
+                failure_mode="Experimental geometric diagnostic only; never a causal test or ledger gate.",
+                evidence_tier="EXPERIMENTAL_DIAGNOSTIC",
             ),
         )

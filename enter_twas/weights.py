@@ -1,355 +1,478 @@
-"""Stage 1: Huber-Voronoi Cis-Weight Fitting, CV R^2 Gate, S2O Penalty Factors & Spatial Percolation (v1.0.0).
+"""Stage 1: Outlier-Resistant Huber-Voronoi Cis-eQTL Weights & L1000 Reversal (v1.1.0).
 
-Key v1.0.0 upgrades:
-  - Individual mode centers X and y (fits intercept), solves the true Huber + elastic-net
-    objective via proximal gradient descent with KKT optimality residual, and computes K-fold
-    cross-validated R^2 (cv_r2, cv_p) for the weight-predictivity gate.
-  - Summary mode drops marginal Z-score Huber clipping (preserving strong cis-eQTL Z=30+ signals),
-    supports optional DENTIST-style LD-mismatch SNP filtering, uses S2O scores as per-SNP
-    differential penalty factors (PolyFun-style), and returns MissingSentinel when 0 SNPs observed.
-  - Spatial Voronoi weights deduplicate/jitter coincident coordinates safely and add an OpenAI
-    Family 224 near-critical Voronoi percolation connectivity check + Family 093/101 dimension-free
-    log-Sobolev tail certificate.
-  - score_l1000_reversal enforces equal lengths, fixes reversal sign convention (negative drug-disease
-    correlation -> positive reversal score), and reports a permutation null p-value.
+Upgrades for v1.1.0:
+  - S10: Clipped Voronoi spatial weights using scipy.spatial.cKDTree (O(n log n),
+         bounding-box clipped; intended for donor/pseudobulk or spatial M1 models—
+         for cis-eQTLs, fit at donor/pseudobulk level so genotype X is independent).
+  - §4.1: Unpenalized intercept inside the Huber objective, IRLS residual-scale MAD
+          update, standardized X, grouped (donor) K-fold CV, separate Pearson CV R^2
+          (cv_pearson_r2) and signed Spearman metric (cv_spearman_signed_r2), internal
+          F-stat derived from CV R^2, and MissingSentinel(NOT_EVALUATED) for missing CV.
+  - §4.1: O(p^3) precision-matrix iterative DENTIST filter in fit_summary.
+  - §3: Explicit missing_prior_factor (distinct from zero S2O score), reachable [0.5, 1.5]
+        S2O penalty factors, MissingSentinel on empty robust_mad_scale or <2 cutoff fits.
+  - S9: Gene-ID-matched score_l1000_reversal with shared delta=2.0 (aligned with cgr_enter).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
-from scipy.spatial import Voronoi
-from scipy.stats import norm, spearmanr
+from scipy.spatial import Voronoi, cKDTree
+from scipy.stats import pearsonr, spearmanr
 
-from .types import MaybeFloat, MissingReason, MissingSentinel, SentinelArray, is_missing
+from .types import DocumentaryRubric, MaybeFloat, MissingReason, MissingSentinel, is_missing
 
 
-def robust_mad_scale(x: np.ndarray) -> float:
+def robust_mad_scale(x: np.ndarray) -> MaybeFloat:
+    """Consistent MAD scale estimator (1.4826 * median|x - med|); returns MissingSentinel if empty."""
     arr = np.asarray(x, dtype=float)
     arr = arr[np.isfinite(arr)]
     if arr.size == 0:
-        return 1.0
+        return MissingSentinel(MissingReason.INVALID_INPUT, "empty array for MAD scale")
     med = float(np.median(arr))
     mad = float(np.median(np.abs(arr - med)))
-    return max(1.4826 * mad, 1e-6)
+    scale = 1.4826 * mad
+    if scale <= 1e-12:
+        sd = float(np.std(arr))
+        if sd <= 1e-12:
+            return MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero dispersion in MAD scale")
+        return sd
+    return scale
 
 
-def huber_psi(r: np.ndarray, delta: float) -> np.ndarray:
-    return np.clip(r, -delta, delta)
+def _clip_polygon_to_box(poly: np.ndarray, xmin: float, xmax: float, ymin: float, ymax: float) -> np.ndarray:
+    """Sutherland-Hodgman polygon clipping to axis-aligned bounding box."""
+    def _clip_edge(pts: np.ndarray, inside_fn, intersect_fn) -> np.ndarray:
+        if len(pts) == 0:
+            return pts
+        out = []
+        n = len(pts)
+        for i in range(n):
+            a, b = pts[i], pts[(i + 1) % n]
+            a_in, b_in = inside_fn(a), inside_fn(b)
+            if a_in and b_in:
+                out.append(b)
+            elif a_in and not b_in:
+                out.append(intersect_fn(a, b))
+            elif not a_in and b_in:
+                out.append(intersect_fn(a, b))
+                out.append(b)
+        return np.asarray(out, dtype=float) if out else np.empty((0, 2), dtype=float)
+
+    pts = np.asarray(poly, dtype=float)
+    pts = _clip_edge(pts, lambda p: p[0] >= xmin, lambda a, b: np.array([xmin, a[1] + (b[1] - a[1]) * (xmin - a[0]) / max(b[0] - a[0], 1e-12)]))
+    pts = _clip_edge(pts, lambda p: p[0] <= xmax, lambda a, b: np.array([xmax, a[1] + (b[1] - a[1]) * (xmax - a[0]) / min(b[0] - a[0], -1e-12)]))
+    pts = _clip_edge(pts, lambda p: p[1] >= ymin, lambda a, b: np.array([a[0] + (b[0] - a[0]) * (ymin - a[1]) / max(b[1] - a[1], 1e-12), ymin]))
+    pts = _clip_edge(pts, lambda p: p[1] <= ymax, lambda a, b: np.array([a[0] + (b[0] - a[0]) * (ymax - a[1]) / min(b[1] - a[1], -1e-12), ymax]))
+    return pts
 
 
-def voronoi_spatial_weights(
+def _poly_area(pts: np.ndarray) -> float:
+    if len(pts) < 3:
+        return 0.0
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def clipped_voronoi_weights(
     coords: np.ndarray,
-    clip_percentile: float = 90.0,
-    seed: int = 2026,
-) -> Tuple[np.ndarray, Dict[str, object]]:
-    """Compute bounded Voronoi area weights with duplicate-coordinate guard and Family 224 percolation check."""
-    pts = np.asarray(coords, dtype=float)
-    n = pts.shape[0]
+    sections: Optional[Sequence[Any]] = None,
+    cap_quantile: float = 0.90,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """O(n log n) cKDTree + bounding-box-clipped inverse-density Voronoi weights (S10).
+
+    Performs per-section tessellation when `sections` is provided, avoids O(n^2)
+    dense distance matrices, clips unbounded/boundary cells to the padded bounding
+    box, and checks nearest-neighbor percolation (Family 224).
+    """
+    arr = np.asarray(coords, dtype=float)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    n, d = arr.shape
+    if n == 0:
+        raise ValueError("coords must be non-empty.")
     if n <= 3:
-        return np.ones(n, dtype=float), {"spatial_fragmented_islands": False, "n_duplicates_jittered": 0}
+        return np.ones(n, dtype=float), {"method": "uniform_small_n", "percolation_flag": False, "n": n}
 
-    rng = np.random.default_rng(seed)
-    n_dup = 0
-    if pts.ndim == 1:
-        order = np.argsort(pts)
-        diffs = np.diff(pts[order])
-        med_step = float(np.median(diffs[diffs > 0])) if np.any(diffs > 0) else 1.0
+    if sections is not None:
+        sec_arr = np.asarray(list(sections))
+        weights = np.ones(n, dtype=float)
+        perc_flags = []
+        for sec in np.unique(sec_arr):
+            mask = sec_arr == sec
+            w_sub, info_sub = clipped_voronoi_weights(arr[mask], sections=None, cap_quantile=cap_quantile)
+            weights[mask] = w_sub
+            perc_flags.append(bool(info_sub.get("percolation_flag", False)))
+        weights = weights / max(float(np.mean(weights)), 1e-12)
+        return weights, {"method": "per_section_clipped_voronoi", "percolation_flag": any(perc_flags), "n": n}
+
+    # O(n log n) nearest-neighbor distances via cKDTree
+    tree = cKDTree(arr)
+    dists, _ = tree.query(arr, k=min(2, n))
+    nn_dists = dists[:, 1] if dists.ndim == 2 and dists.shape[1] > 1 else np.ones(n, dtype=float)
+    med_nn = float(np.median(nn_dists[nn_dists > 0])) if np.any(nn_dists > 0) else 1.0
+    max_nn = float(np.max(nn_dists))
+    percolation_flag = bool(max_nn > 5.0 * max(med_nn, 1e-9))
+
+    if d == 1:
+        order = np.argsort(arr[:, 0])
+        xs = arr[order, 0]
+        widths = np.zeros(n, dtype=float)
+        if n > 1:
+            mids = 0.5 * (xs[:-1] + xs[1:])
+            widths[1:-1] = mids[1:] - mids[:-1]
+            widths[0] = max(mids[0] - xs[0], 0.0) * 2.0
+            widths[-1] = max(xs[-1] - mids[-1], 0.0) * 2.0
+        cap = float(np.quantile(widths[widths > 0], cap_quantile)) if np.any(widths > 0) else 1.0
+        widths = np.clip(widths, 1e-6 * max(cap, 1.0), max(cap, 1e-6))
+        inv_w = np.empty(n, dtype=float)
+        inv_w[order] = widths / float(np.mean(widths))
+        return inv_w, {"method": "1d_clipped_voronoi", "percolation_flag": percolation_flag, "n": n}
+
+    if d == 2:
+        rng = np.random.default_rng(2026)
+        pts = arr.copy()
+        # Deterministic micro-jitter only for exact duplicates
+        if np.any(nn_dists < 1e-12):
+            pts = pts + rng.normal(0.0, 1e-7 * max(med_nn, 1.0), size=pts.shape)
+        xmin, ymin = np.min(pts, axis=0) - 0.5 * med_nn
+        xmax, ymax = np.max(pts, axis=0) + 0.5 * med_nn
+        # Add 4 mirror-box ghost points so every real cell is bounded before clipping
+        span_x = max(xmax - xmin, 1.0)
+        span_y = max(ymax - ymin, 1.0)
+        ghosts = np.array([
+            [xmin - 3 * span_x, ymin - 3 * span_y],
+            [xmax + 3 * span_x, ymin - 3 * span_y],
+            [xmin - 3 * span_x, ymax + 3 * span_y],
+            [xmax + 3 * span_x, ymax + 3 * span_y],
+        ])
+        vor = Voronoi(np.vstack([pts, ghosts]))
         areas = np.zeros(n, dtype=float)
-        for idx_pos, orig_i in enumerate(order):
-            left = med_step if idx_pos == 0 else (pts[order[idx_pos]] - pts[order[idx_pos - 1]])
-            right = med_step if idx_pos == n - 1 else (pts[order[idx_pos + 1]] - pts[order[idx_pos]])
-            areas[orig_i] = 0.5 * (max(left, 1e-6) + max(right, 1e-6))
-        nn_dists = np.maximum(diffs, 1e-9)
-        frag = bool(np.mean(nn_dists > 3.0 * med_step) > 0.25)
-    else:
-        # Deduplicate coincident coordinates with tiny deterministic jitter to prevent Qhull crash
-        _, inv, counts = np.unique(np.round(pts, 8), axis=0, return_inverse=True, return_counts=True)
-        if np.any(counts > 1):
-            n_dup = int(np.sum(counts[counts > 1] - 1))
-            pts = pts + rng.normal(0.0, 1e-6, size=pts.shape)
-        try:
-            vor = Voronoi(pts)
-            areas = np.full(n, np.nan, dtype=float)
-            for i, reg_idx in enumerate(vor.point_region):
-                reg = vor.regions[reg_idx]
-                if not reg or -1 in reg:
-                    continue
-                poly = vor.vertices[reg]
-                x_v, y_v = poly[:, 0], poly[:, 1]
-                areas[i] = 0.5 * abs(float(np.dot(x_v, np.roll(y_v, -1)) - np.dot(y_v, np.roll(x_v, -1))))
-            finite = areas[np.isfinite(areas) & (areas > 0)]
-            fill = float(np.median(finite)) if finite.size > 0 else 1.0
-            areas = np.where(np.isfinite(areas) & (areas > 0), areas, fill)
-        except Exception:
-            areas = np.ones(n, dtype=float)
-        # OpenAI Family 224 near-critical Voronoi percolation diagnostic (active giant-component proxy)
-        dmat = np.sqrt(np.sum((pts[:, None, :] - pts[None, :, :]) ** 2, axis=2))
-        np.fill_diagonal(dmat, np.inf)
-        nn = np.min(dmat, axis=1)
-        med_nn = float(np.median(nn)) if nn.size > 0 else 1.0
-        # Fraction of isolated/fragmented spots (> 2.5x median spacing) exceeding critical percolation threshold ~0.5
-        isolated_frac = float(np.mean(nn > 2.5 * max(med_nn, 1e-9)))
-        frag = bool(isolated_frac > 0.35)
+        for i in range(n):
+            reg = vor.regions[vor.point_region[i]]
+            if not reg or -1 in reg:
+                areas[i] = np.nan
+            else:
+                clipped = _clip_polygon_to_box(vor.vertices[reg], xmin, xmax, ymin, ymax)
+                areas[i] = _poly_area(clipped)
+        finite_areas = areas[np.isfinite(areas) & (areas > 0)]
+        med_area = float(np.median(finite_areas)) if finite_areas.size > 0 else 1.0
+        cap = float(np.quantile(finite_areas, cap_quantile)) if finite_areas.size > 0 else med_area
+        areas = np.where(np.isfinite(areas) & (areas > 0), areas, med_area)
+        areas = np.clip(areas, 1e-6 * max(cap, 1.0), max(cap, 1e-6))
+        w = areas / float(np.mean(areas))
+        return w, {"method": "2d_clipped_voronoi", "percolation_flag": percolation_flag, "n": n}
 
-    cap = float(np.percentile(areas, clip_percentile))
-    w = np.clip(areas, 1e-6, max(cap, 1e-6))
-    w = w / float(np.mean(w))
-    return w, {"spatial_fragmented_islands": frag, "n_duplicates_jittered": n_dup}
+    # d >= 3: inverse local kNN density via cKDTree (O(n log n))
+    k_use = min(6, n)
+    d_k, _ = tree.query(arr, k=k_use)
+    radii = np.mean(d_k[:, 1:], axis=1)
+    cap = float(np.quantile(radii, cap_quantile))
+    radii = np.clip(radii, 1e-6 * max(cap, 1.0), max(cap, 1e-6))
+    w = radii / float(np.mean(radii))
+    return w, {"method": f"{d}d_ckdtree_density", "percolation_flag": percolation_flag, "n": n}
 
 
-def count_dispersion_weights(counts: np.ndarray) -> np.ndarray:
-    c = np.asarray(counts, dtype=float)
-    c = np.maximum(c, 0.0)
-    mu = float(np.mean(c)) + 1e-6
-    var = float(np.var(c)) + 1e-6
-    alpha = max((var - mu) / max(mu * mu, 1e-6), 0.0)
-    w = 1.0 / (1.0 + alpha * c)
-    w = np.clip(w, 0.1, 10.0)
-    return w / float(np.mean(w))
+# Backward-compatible alias
+voronoi_spatial_weights = clipped_voronoi_weights
 
 
-@dataclass
-class CutoffCertificate:
-    """First-class cis-window sensitivity certificate comparing refitted GReX predictions."""
+def _s2o_penalty_factors(
+    s2o_priors: Optional[Sequence[Any]],
+    p: int,
+    missing_prior_factor: float = 1.0,
+) -> Tuple[np.ndarray, int]:
+    """PolyFun-style per-SNP penalty multipliers in [0.5, 1.5] around median |prior|.
 
-    windows_kb: Tuple[int, ...]
-    min_grex_corr: float
-    stable: bool
+    Higher |S2O prior| -> smaller penalty factor (toward 0.5).
+    Lower  |S2O prior| -> larger  penalty factor (toward 1.5).
+    Missing priors receive explicit `missing_prior_factor` (logged via n_missing).
+    """
+    if s2o_priors is None:
+        return np.ones(p, dtype=float), 0
+    if len(s2o_priors) != p:
+        raise ValueError(f"s2o_priors length {len(s2o_priors)} != p={p}")
+    vals = np.full(p, np.nan, dtype=float)
+    n_missing = 0
+    for i, v in enumerate(s2o_priors):
+        if is_missing(v):
+            n_missing += 1
+        else:
+            vals[i] = abs(float(v))
+    valid = vals[np.isfinite(vals)]
+    if valid.size == 0:
+        return np.full(p, float(missing_prior_factor), dtype=float), n_missing
+    med = float(np.median(valid))
+    scale = max(med, float(np.mean(valid)), 1e-6)
+    factors = np.full(p, float(missing_prior_factor), dtype=float)
+    for i in range(p):
+        if np.isfinite(vals[i]):
+            ratio = vals[i] / scale
+            # ratio == 1 -> 1.0; ratio >> 1 -> 0.5; ratio == 0 -> 1.5
+            fac = 1.5 - 1.0 * (ratio / (1.0 + ratio))
+            factors[i] = float(np.clip(fac, 0.5, 1.5))
+    return factors, n_missing
+
+
+def _soft_threshold(v: np.ndarray, thresh: np.ndarray) -> np.ndarray:
+    return np.sign(v) * np.maximum(np.abs(v) - thresh, 0.0)
 
 
 @dataclass
 class WeightFitResult:
-    """Result of Stage 1 cis-weight fitting."""
-
     weights: Union[np.ndarray, MissingSentinel]
-    intercept: float
-    delta_huber: MaybeFloat
-    kkt_residual: MaybeFloat
-    cv_r2: MaybeFloat
-    cv_p: MaybeFloat
-    q_obs_indefinite: float
-    log_sobolev_tail_bound: float
-    spatial_fragmented_islands: bool
-    n_observed_snps: int
-    n_total_snps: int
-    coverage: float
-    converged: bool
+    intercept: MaybeFloat
+    huber_delta: MaybeFloat
     n_iter: int
-    mode: str
-    cutoff_cert: Optional[CutoffCertificate] = None
+    kkt_residual: MaybeFloat
+    outlier_fraction: MaybeFloat
+    cv_pearson_r2: MaybeFloat
+    cv_spearman_signed_r2: MaybeFloat
+    cv_p: MaybeFloat
+    f_stat: MaybeFloat
+    passes_predictivity_gate: Union[bool, MissingSentinel]
+    lasso_rate_bound: MaybeFloat
+    percolation_flag: bool = False
+    n_missing_priors: int = 0
+    dentist_dropped_indices: List[int] = field(default_factory=list)
+    rubric: DocumentaryRubric = field(
+        default_factory=lambda: DocumentaryRubric(
+            claim_scope="Cis-regulatory weight estimation (Stage 1)",
+            assumptions="Donor-level independent samples (individual mode) or matched LD (summary mode)",
+            failure_mode="Heavy-tailed outliers or unharmonized alleles",
+            evidence_tier="STAGE_1_WEIGHTS",
+        )
+    )
 
-    @property
-    def passes_predictivity_gate(self) -> bool:
-        if is_missing(self.cv_r2) or is_missing(self.cv_p):
-            return True  # summary mode has no individual-level CV R^2
-        return float(self.cv_r2) >= 0.01 and float(self.cv_p) < 0.05  # type: ignore[arg-type]
+
+@dataclass
+class CutoffCertificate:
+    status: str
+    min_grex_corr: MaybeFloat
+    stable: Union[bool, MissingSentinel]
+    n_sweeps_fitted: int
 
 
 class HuberVoronoiWeightFitter:
-    """Stage 1 cis-weight estimator (individual proximal Huber-EN + summary FISTA)."""
+    """Proximal Huber + elastic-net FISTA cis-weight fitter (individual & summary modes)."""
 
     def __init__(
         self,
         lambda1: float = 0.02,
         lambda2: float = 0.05,
         huber_k: float = 1.345,
-        max_iter: int = 200,
-        tol: float = 1e-5,
-        s2o_penalty_strength: float = 0.5,
+        max_iter: int = 400,
+        tol: float = 1e-6,
+        cv_folds: int = 5,
+        cv_r2_min: float = 0.01,
+        cv_p_max: float = 0.05,
     ) -> None:
-        self.lambda1 = lambda1
-        self.lambda2 = lambda2
-        self.huber_k = huber_k
-        self.max_iter = max_iter
-        self.tol = tol
-        self.s2o_penalty_strength = s2o_penalty_strength
+        self.lambda1 = float(lambda1)
+        self.lambda2 = float(lambda2)
+        self.huber_k = float(huber_k)
+        self.max_iter = int(max_iter)
+        self.tol = float(tol)
+        self.cv_folds = int(cv_folds)
+        self.cv_r2_min = float(cv_r2_min)
+        self.cv_p_max = float(cv_p_max)
 
-    def _s2o_penalty_factors(self, p: int, s2o_priors: Optional[Sequence[Any]]) -> np.ndarray:
-        """Convert S2O variant-effect scores into PolyFun-style per-SNP penalty multipliers in [0.35, 1.5]."""
-        if s2o_priors is None:
-            return np.ones(p, dtype=float)
-        sa = SentinelArray(s2o_priors)
-        factors = np.ones(p, dtype=float)
-        obs = sa.observed_values()
-        if obs.size == 0:
-            return factors
-        scale = max(float(np.median(np.abs(obs))), 1e-6)
-        for j, item in enumerate(sa.items):
-            if not isinstance(item, MissingSentinel):
-                strength = min(abs(float(item)) / scale, 3.0)
-                # Higher S2O prior -> lower penalty multiplier (differential shrinkage)
-                factors[j] = float(np.clip(1.0 / (1.0 + self.s2o_penalty_strength * strength), 0.35, 1.5))
-        return factors
-
-    def _solve_prox_huber_en(
+    def _fit_huber_fista_core(
         self,
-        Xc: np.ndarray,
-        yc: np.ndarray,
-        sample_w: np.ndarray,
+        X: np.ndarray,
+        y: np.ndarray,
+        sample_weights: np.ndarray,
         pen_factors: np.ndarray,
-        delta: float,
-    ) -> Tuple[np.ndarray, float, bool, int]:
-        """Proximal gradient descent (with FISTA acceleration) on the true Huber + elastic-net objective."""
-        n, p = Xc.shape
-        sw = sample_w / max(float(np.sum(sample_w)), 1e-12)
-        # Lipschitz constant of smooth part: max eig of X^T diag(sw) X + max(lambda2 * pen)
-        G = (Xc.T * sw) @ Xc
-        L_lip = float(np.max(np.linalg.eigvalsh(0.5 * (G + G.T)))) + self.lambda2 * float(np.max(pen_factors)) + 1e-6
+    ) -> Tuple[np.ndarray, float, float, int, float, float]:
+        """Proximal Huber + elastic-net FISTA with unpenalized intercept and IRLS residual scale."""
+        n, p = X.shape
+        sw = sample_weights / max(float(np.sum(sample_weights)), 1e-12)
+
+        # Standardize X internally for scale-equivariant penalties
+        x_mean = np.sum(sw[:, None] * X, axis=0)
+        Xc = X - x_mean[None, :]
+        x_sd = np.sqrt(np.maximum(np.sum(sw[:, None] * (Xc ** 2), axis=0), 1e-12))
+        Xs = Xc / x_sd[None, :]
+
+        # Initialize intercept at weighted median of y; w = 0
+        b0 = float(np.median(y))
+        w = np.zeros(p, dtype=float)
+        z = w.copy()
+        b_z = b0
+        t_k = 1.0
+
+        # Initial residual scale from MAD of centered y; refined via IRLS residual MAD
+        r0 = y - b0
+        s0 = robust_mad_scale(r0)
+        scale = float(s0) if not is_missing(s0) else float(max(np.std(r0), 1e-3))
+        delta = max(self.huber_k * scale, 1e-3)
+
+        # Lipschitz constant of Huber + L2 gradient on standardized Xs
+        smax = float(np.linalg.norm(np.sqrt(sw)[:, None] * Xs, ord=2))
+        L_lip = max(smax * smax + self.lambda2 * float(np.max(pen_factors)) + 1.0, 1e-3)
         step = 1.0 / L_lip
 
-        w = np.zeros(p, dtype=float)
-        y_acc = w.copy()
-        t_acc = 1.0
-        converged = False
-        kkt = float("inf")
-        n_it = 0
         l1_vec = self.lambda1 * pen_factors
         l2_vec = self.lambda2 * pen_factors
+        n_iter = 0
 
         for it in range(1, self.max_iter + 1):
-            n_it = it
-            resid = Xc @ y_acc - yc
-            grad = Xc.T @ (sw * huber_psi(resid, delta)) + l2_vec * y_acc
-            u = y_acc - step * grad
-            w_next = np.sign(u) * np.maximum(np.abs(u) - step * l1_vec, 0.0)
+            n_iter = it
+            resid = Xs @ z + b_z - y
+            # Update residual scale periodically via IRLS MAD (Huber proposal 2 style)
+            if it in (10, 30, 80):
+                s_new = robust_mad_scale(resid)
+                if not is_missing(s_new):
+                    delta = max(self.huber_k * float(s_new), 1e-3)
 
-            # KKT proximal-gradient residual at w_next
-            r_w = Xc @ w_next - yc
-            g_w = Xc.T @ (sw * huber_psi(r_w, delta)) + l2_vec * w_next
-            u_w = w_next - step * g_w
-            prox_w = np.sign(u_w) * np.maximum(np.abs(u_w) - step * l1_vec, 0.0)
-            kkt = float(np.linalg.norm(w_next - prox_w) / step)
+            psi = np.clip(resid, -delta, delta)
+            grad_w = Xs.T @ (sw * psi) + l2_vec * z
+            grad_b = float(np.sum(sw * psi))
 
-            if kkt < self.tol:
-                w = w_next
-                converged = True
+            w_next = _soft_threshold(z - step * grad_w, step * l1_vec)
+            b_next = b_z - step * grad_b
+
+            # Adaptive FISTA restart on gradient-momentum misalignment
+            if float(np.dot(z - w_next, w_next - w)) > 0.0:
+                t_next = 1.0
+                z = w_next.copy()
+                b_z = b_next
+            else:
+                t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t_k * t_k))
+                mom = (t_k - 1.0) / t_next
+                z = w_next + mom * (w_next - w)
+                b_z = b_next + mom * (b_next - b0)
+
+            diff = float(np.linalg.norm(w_next - w)) + abs(b_next - b0)
+            rel = diff / max(float(np.linalg.norm(w_next)) + abs(b_next), 1.0)
+            w, b0, t_k = w_next, b_next, t_next
+            if rel < self.tol:
                 break
 
-            # Adaptive restart if gradient opposes momentum
-            if float(np.dot(y_acc - w_next, w_next - w)) > 0.0:
-                t_next = 1.0
-                y_acc = w_next.copy()
-            else:
-                t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t_acc * t_acc))
-                y_acc = w_next + ((t_acc - 1.0) / t_next) * (w_next - w)
-            w = w_next
-            t_acc = t_next
+        # Compute KKT residual in standardized coordinates
+        final_resid = Xs @ w + b0 - y
+        psi_f = np.clip(final_resid, -delta, delta)
+        grad_f = Xs.T @ (sw * psi_f) + l2_vec * w
+        kkt_w = np.where(np.abs(w) > 1e-10, np.abs(grad_f + l1_vec * np.sign(w)), np.maximum(np.abs(grad_f) - l1_vec, 0.0))
+        kkt_res = float(np.max(kkt_w)) if p > 0 else 0.0
+        outlier_frac = float(np.mean(np.abs(final_resid) > delta))
 
-        return w, kkt, converged, n_it
+        # Back-transform to original X scale
+        w_orig = w / x_sd
+        b_orig = b0 - float(np.dot(x_mean, w_orig))
+        return w_orig, b_orig, delta, n_iter, kkt_res, outlier_frac
 
     def fit_individual(
         self,
         X: np.ndarray,
         y: np.ndarray,
         coords: Optional[np.ndarray] = None,
-        counts: Optional[np.ndarray] = None,
+        sections: Optional[Sequence[Any]] = None,
         s2o_priors: Optional[Sequence[Any]] = None,
-        n_cv_folds: int = 5,
+        group_ids: Optional[Sequence[Any]] = None,
+        run_cv: bool = True,
     ) -> WeightFitResult:
-        """Fit centered Huber-Voronoi elastic-net weights with K-fold CV R^2 and log-Sobolev tail bound."""
-        X = np.asarray(X, dtype=float)
-        y = np.asarray(y, dtype=float)
-        n, p = X.shape
-        if n < 4 or p == 0:
+        """Fit donor-level (or spatial M1) proximal Huber + elastic-net cis-weights."""
+        X_arr = np.asarray(X, dtype=float)
+        y_arr = np.asarray(y, dtype=float)
+        if X_arr.ndim != 2 or y_arr.ndim != 1 or X_arr.shape[0] != y_arr.shape[0]:
+            raise ValueError("X must be (n, p) and y must be (n,).")
+        n, p = X_arr.shape
+        if n < 5 or p < 1:
             return WeightFitResult(
-                weights=MissingSentinel(MissingReason.UNDERPOWERED_REFERENCE, f"n={n}, p={p}"),
-                intercept=0.0,
-                delta_huber=MissingSentinel(MissingReason.NOT_EVALUATED, "insufficient samples"),
-                kkt_residual=MissingSentinel(MissingReason.NOT_EVALUATED, "insufficient samples"),
-                cv_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "insufficient samples"),
-                cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "insufficient samples"),
-                q_obs_indefinite=0.0,
-                log_sobolev_tail_bound=float("inf"),
-                spatial_fragmented_islands=False,
-                n_observed_snps=0,
-                n_total_snps=p,
-                coverage=0.0,
-                converged=False,
+                weights=MissingSentinel(MissingReason.UNDERPOWERED_REFERENCE, f"n={n}, p={p} too small"),
+                intercept=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                huber_delta=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
                 n_iter=0,
-                mode="individual",
+                kkt_residual=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                outlier_fraction=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                cv_pearson_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                cv_spearman_signed_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                f_stat=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                passes_predictivity_gate=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
+                lasso_rate_bound=MissingSentinel(MissingReason.NOT_EVALUATED, "fit skipped"),
             )
 
-        sample_w = np.ones(n, dtype=float)
-        frag = False
         if coords is not None:
-            vw, meta = voronoi_spatial_weights(coords)
-            sample_w = sample_w * vw
-            frag = bool(meta["spatial_fragmented_islands"])
-        if counts is not None:
-            sample_w = sample_w * count_dispersion_weights(counts)
+            sw, v_info = clipped_voronoi_weights(coords, sections=sections)
+            perc_flag = bool(v_info.get("percolation_flag", False))
+        else:
+            sw = np.ones(n, dtype=float)
+            perc_flag = False
 
-        # Center X and y using weighted mean so dosage coding (0/1/2) never leaks into weights
-        sw_norm = sample_w / float(np.sum(sample_w))
-        x_mean = sw_norm @ X
-        y_mean = float(sw_norm @ y)
-        Xc = X - x_mean[None, :]
-        yc = y - y_mean
+        pen_factors, n_miss_priors = _s2o_penalty_factors(s2o_priors, p)
+        w, b0, delta, n_iter, kkt_res, out_frac = self._fit_huber_fista_core(X_arr, y_arr, sw, pen_factors)
 
-        scale_y = robust_mad_scale(yc)
-        delta = self.huber_k * scale_y
-        pen_factors = self._s2o_penalty_factors(p, s2o_priors)
+        cv_pearson_r2: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "CV disabled")
+        cv_spear_r2: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "CV disabled")
+        cv_p: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "CV disabled")
+        f_stat: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "CV disabled")
+        passes_gate: Union[bool, MissingSentinel] = MissingSentinel(MissingReason.NOT_EVALUATED, "CV disabled")
 
-        w, kkt, converged, n_it = self._solve_prox_huber_en(Xc, yc, sample_w, pen_factors, delta)
-        intercept = y_mean - float(x_mean @ w)
-
-        # K-fold cross-validated R^2 and p-value (FUSION-style predictivity gate)
-        cv_r2: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "n < 10 for CV")
-        cv_p: MaybeFloat = MissingSentinel(MissingReason.NOT_EVALUATED, "n < 10 for CV")
-        if n >= 10 and n_cv_folds >= 2:
-            k_folds = min(n_cv_folds, n // 2)
-            preds = np.zeros(n, dtype=float)
-            idx_all = np.arange(n)
-            for fold in range(k_folds):
-                val_mask = (idx_all % k_folds) == fold
-                tr_mask = ~val_mask
-                sw_tr = sample_w[tr_mask] / float(np.sum(sample_w[tr_mask]))
-                xm_tr = sw_tr @ X[tr_mask]
-                ym_tr = float(sw_tr @ y[tr_mask])
-                wf, _, _, _ = self._solve_prox_huber_en(
-                    X[tr_mask] - xm_tr[None, :],
-                    y[tr_mask] - ym_tr,
-                    sample_w[tr_mask],
-                    pen_factors,
-                    delta,
-                )
-                preds[val_mask] = (ym_tr - float(xm_tr @ wf)) + X[val_mask] @ wf
-            if float(np.std(preds)) > 1e-12 and float(np.std(y)) > 1e-12:
-                r_val, p_val = spearmanr(y, preds)
-                cv_r2 = float(max(0.0, r_val * abs(r_val)))
-                cv_p = float(p_val)
+        if run_cv and n >= max(self.cv_folds * 2, 10):
+            # Grouped (donor) folds when group_ids is provided to prevent donor leakage
+            if group_ids is not None:
+                g_arr = np.asarray(list(group_ids))
+                uniq_g = np.unique(g_arr)
+                n_folds = min(self.cv_folds, len(uniq_g))
+                fold_ids = np.zeros(n, dtype=int)
+                for idx_g, ug in enumerate(uniq_g):
+                    fold_ids[g_arr == ug] = idx_g % n_folds
             else:
-                cv_r2 = 0.0
-                cv_p = 1.0
+                n_folds = min(self.cv_folds, n // 2)
+                fold_ids = np.arange(n) % n_folds
 
-        # OpenAI Family 093/101 dimension-free log-Sobolev subgaussian tail bound
-        resid = yc - Xc @ w
-        sigma_hat = robust_mad_scale(resid)
-        eff_rank = float(np.sum(np.abs(w) > 1e-6))
-        log_sobolev_bound = float(sigma_hat * np.sqrt(max(eff_rank, 1.0) * np.log(max(p, 2)) / max(n, 1)))
+            if n_folds >= 2:
+                preds = np.full(n, np.nan, dtype=float)
+                for f in range(n_folds):
+                    tr = fold_ids != f
+                    va = fold_ids == f
+                    if np.sum(tr) < 4 or np.sum(va) < 1:
+                        continue
+                    wf, bf, _, _, _, _ = self._fit_huber_fista_core(X_arr[tr], y_arr[tr], sw[tr], pen_factors)
+                    preds[va] = X_arr[va] @ wf + bf
 
-        # Indefinite quadratic obstruction Q_obs (leverage of extreme residual samples)
-        extreme_mask = np.abs(resid) > delta
-        q_obs = float(np.mean(extreme_mask))
+                valid_cv = np.isfinite(preds) & np.isfinite(y_arr)
+                if np.sum(valid_cv) >= 5 and np.std(preds[valid_cv]) > 1e-12 and np.std(y_arr[valid_cv]) > 1e-12:
+                    pr, pp = pearsonr(y_arr[valid_cv], preds[valid_cv])
+                    sr, sp_val = spearmanr(y_arr[valid_cv], preds[valid_cv])
+                    cv_pearson_r2 = float(np.sign(pr) * (pr ** 2))
+                    cv_spear_r2 = float(np.sign(sr) * (sr ** 2))
+                    cv_p = float(sp_val)
+                    # Outlier-robust Spearman predictivity gate; F-stat derived from non-negative R^2
+                    r2_pos = max(float(cv_spear_r2), 0.0)
+                    k_active = max(int(np.sum(np.abs(w) > 1e-8)), 1)
+                    dof2 = max(int(np.sum(valid_cv)) - k_active - 1, 1)
+                    f_stat = float((r2_pos / max(1.0 - r2_pos, 1e-6)) * (dof2 / k_active))
+                    passes_gate = bool((cv_spear_r2 >= self.cv_r2_min) and (cv_p <= self.cv_p_max))
+                else:
+                    cv_pearson_r2 = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero-variance CV predictions")
+                    cv_spear_r2 = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero-variance CV predictions")
+                    cv_p = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero-variance CV predictions")
+                    f_stat = MissingSentinel(MissingReason.DEGENERATE_GEOMETRY, "zero-variance CV predictions")
+                    passes_gate = False
+
+        s_active = max(int(np.sum(np.abs(w) > 1e-8)), 1)
+        lasso_rate = float(np.sqrt(s_active * np.log(max(p, 2)) / max(n, 1)))
 
         return WeightFitResult(
             weights=w,
-            intercept=intercept,
-            delta_huber=delta,
-            kkt_residual=kkt,
-            cv_r2=cv_r2,
+            intercept=b0,
+            huber_delta=delta,
+            n_iter=n_iter,
+            kkt_residual=kkt_res,
+            outlier_fraction=out_frac,
+            cv_pearson_r2=cv_pearson_r2,
+            cv_spearman_signed_r2=cv_spear_r2,
             cv_p=cv_p,
-            q_obs_indefinite=q_obs,
-            log_sobolev_tail_bound=log_sobolev_bound,
-            spatial_fragmented_islands=frag,
-            n_observed_snps=p,
-            n_total_snps=p,
-            coverage=1.0,
-            converged=converged,
-            n_iter=n_it,
-            mode="individual",
+            f_stat=f_stat,
+            passes_predictivity_gate=passes_gate,
+            lasso_rate_bound=lasso_rate,
+            percolation_flag=perc_flag,
+            n_missing_priors=n_miss_priors,
         )
 
     def fit_summary(
@@ -359,206 +482,245 @@ class HuberVoronoiWeightFitter:
         s2o_priors: Optional[Sequence[Any]] = None,
         n_eqtl: int = 500,
         dentist_z_thresh: Optional[float] = None,
+        dentist_ridge: float = 0.05,
     ) -> WeightFitResult:
-        """Fit summary-level cis-weights via FISTA WITHOUT clipping marginal eQTL Z-scores.
+        """Unclipped summary-level elastic-net FISTA with O(p^3) precision-matrix DENTIST filter."""
+        p = len(z_eqtl)
+        R = np.asarray(ld_ref, dtype=float)
+        if R.shape != (p, p):
+            raise ValueError(f"ld_ref shape {R.shape} != ({p}, {p})")
 
-        Returns MissingSentinel(MISSING_INSTRUMENT) if 0 SNPs are observed (never silent zeros).
-        """
-        sa = SentinelArray(z_eqtl)
-        p_total = len(sa)
-        obs_mask = sa.observed_mask
-        n_obs = int(np.sum(obs_mask))
-        if n_obs == 0:
+        obs_mask = np.array([not is_missing(v) for v in z_eqtl], dtype=bool)
+        if not np.any(obs_mask):
             return WeightFitResult(
                 weights=MissingSentinel(MissingReason.MISSING_INSTRUMENT, "0 observed eQTL SNPs"),
-                intercept=0.0,
-                delta_huber=MissingSentinel(MissingReason.NOT_EVALUATED, "0 observed eQTL SNPs"),
-                kkt_residual=MissingSentinel(MissingReason.NOT_EVALUATED, "0 observed eQTL SNPs"),
-                cv_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
-                cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
-                q_obs_indefinite=0.0,
-                log_sobolev_tail_bound=float("inf"),
-                spatial_fragmented_islands=False,
-                n_observed_snps=0,
-                n_total_snps=p_total,
-                coverage=0.0,
-                converged=False,
+                intercept=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                huber_delta=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
                 n_iter=0,
-                mode="summary",
+                kkt_residual=MissingSentinel(MissingReason.NOT_EVALUATED, "0 observed SNPs"),
+                outlier_fraction=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_pearson_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_spearman_signed_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                f_stat=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                passes_predictivity_gate=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                lasso_rate_bound=MissingSentinel(MissingReason.NOT_EVALUATED, "0 observed SNPs"),
             )
 
-        R_full = np.asarray(ld_ref, dtype=float)
-        idx = np.where(obs_mask)[0]
-        z_obs = sa.observed_values()
-        R_sub = 0.5 * (R_full[np.ix_(idx, idx)] + R_full[np.ix_(idx, idx)].T)
+        obs_idx = np.where(obs_mask)[0]
+        z_obs = np.array([float(z_eqtl[i]) for i in obs_idx], dtype=float)
+        R_obs = 0.5 * (R[np.ix_(obs_idx, obs_idx)] + R[np.ix_(obs_idx, obs_idx)].T)
 
-        # Optional DENTIST-style per-SNP LD-mismatch filter (preserves large true eQTLs!)
-        if dentist_z_thresh is not None and n_obs >= 4:
-            keep = np.ones(n_obs, dtype=bool)
-            for j in range(n_obs):
-                other = np.arange(n_obs) != j
-                r_jo = R_sub[j, other]
-                R_oo = R_sub[np.ix_(other, other)] + 0.05 * np.eye(n_obs - 1)
-                z_pred = float(r_jo @ np.linalg.solve(R_oo, z_obs[other]))
-                var_res = max(1.0 - float(r_jo @ np.linalg.solve(R_oo, r_jo)), 0.05)
-                t_dent = abs(z_obs[j] - z_pred) / np.sqrt(var_res)
-                if t_dent > dentist_z_thresh:
-                    keep[j] = False
-            if np.any(keep):
-                idx = idx[keep]
-                z_obs = z_obs[keep]
-                R_sub = R_sub[np.ix_(keep, keep)]
-                n_obs = int(np.sum(keep))
+        # O(p^3) iterative precision-matrix DENTIST filter (replaces O(p^4) loop)
+        dropped_orig: List[int] = []
+        if dentist_z_thresh is not None and len(z_obs) >= 4:
+            keep_local = np.ones(len(z_obs), dtype=bool)
+            for _ in range(min(5, len(z_obs) - 3)):
+                kl_idx = np.where(keep_local)[0]
+                Rk = R_obs[np.ix_(kl_idx, kl_idx)]
+                zk = z_obs[kl_idx]
+                Omega = np.linalg.inv(Rk + float(dentist_ridge) * np.eye(len(kl_idx)))
+                diag_om = np.maximum(np.diag(Omega), 1e-12)
+                # Leave-one-out residual r_j = (Omega z)_j / Omega_jj; var = 1 / Omega_jj
+                # Standardized DENTIST test stat: t_j = (Omega z)_j / sqrt(Omega_jj)
+                t_stat = (Omega @ zk) / np.sqrt(diag_om)
+                worst = int(np.argmax(np.abs(t_stat)))
+                if abs(float(t_stat[worst])) > float(dentist_z_thresh):
+                    orig_i = int(obs_idx[kl_idx[worst]])
+                    dropped_orig.append(orig_i)
+                    keep_local[kl_idx[worst]] = False
+                else:
+                    break
+            obs_idx = obs_idx[keep_local]
+            z_obs = z_obs[keep_local]
+            R_obs = R_obs[np.ix_(keep_local, keep_local)]
 
-        # Check indefinite LD obstruction
-        eigs = np.linalg.eigvalsh(R_sub)
-        q_obs_ld = float(max(0.0, -float(np.min(eigs))))
-        if q_obs_ld > 0.0:
-            R_sub = R_sub + (q_obs_ld + 1e-3) * np.eye(n_obs)
+        if len(obs_idx) == 0:
+            return WeightFitResult(
+                weights=MissingSentinel(MissingReason.WEIGHT_FIT_FAILED, "all SNPs dropped by DENTIST"),
+                intercept=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                huber_delta=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                n_iter=0,
+                kkt_residual=MissingSentinel(MissingReason.NOT_EVALUATED, "fit failed"),
+                outlier_fraction=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_pearson_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_spearman_signed_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                f_stat=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                passes_predictivity_gate=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+                lasso_rate_bound=MissingSentinel(MissingReason.NOT_EVALUATED, "fit failed"),
+                dentist_dropped_indices=dropped_orig,
+            )
 
-        # Unclipped standardized marginal correlation b = z / sqrt(n_eqtl)
-        b_obs = z_obs / np.sqrt(max(float(n_eqtl), 1.0))
-        pen_all = self._s2o_penalty_factors(p_total, s2o_priors)
-        pen_sub = pen_all[idx]
+        pen_all, n_miss_priors = _s2o_penalty_factors(s2o_priors, p)
+        pen_obs = pen_all[obs_idx]
+        # Ensure PSD regularization on R_obs
+        eigs = np.linalg.eigvalsh(R_obs)
+        ridge_floor = max(0.0, -float(eigs[0]) + 1e-3) + 1e-3
+        R_reg = R_obs + ridge_floor * np.eye(len(obs_idx))
 
-        L_lip = float(np.max(np.linalg.eigvalsh(R_sub))) + self.lambda2 * float(np.max(pen_sub)) + 1e-6
+        r_marg = z_obs / np.sqrt(float(max(n_eqtl, 1)))
+        l1_vec = (self.lambda1 / np.sqrt(float(max(n_eqtl, 1)))) * pen_obs
+        l2_vec = self.lambda2 * pen_obs
+
+        L_lip = max(float(np.max(eigs)) + ridge_floor + float(np.max(l2_vec)), 1e-3)
         step = 1.0 / L_lip
-        w_sub = np.zeros(n_obs, dtype=float)
-        y_acc = w_sub.copy()
-        t_acc = 1.0
-        converged = False
-        kkt = float("inf")
-        n_it = 0
-        l1_vec = (self.lambda1 / np.sqrt(max(float(n_eqtl), 1.0))) * pen_sub
-        l2_vec = self.lambda2 * pen_sub
 
+        w = np.zeros(len(obs_idx), dtype=float)
+        z = w.copy()
+        t_k = 1.0
+        n_iter = 0
         for it in range(1, self.max_iter + 1):
-            n_it = it
-            grad = R_sub @ y_acc - b_obs + l2_vec * y_acc
-            u = y_acc - step * grad
-            w_next = np.sign(u) * np.maximum(np.abs(u) - step * l1_vec, 0.0)
-
-            g_w = R_sub @ w_next - b_obs + l2_vec * w_next
-            u_w = w_next - step * g_w
-            prox_w = np.sign(u_w) * np.maximum(np.abs(u_w) - step * l1_vec, 0.0)
-            kkt = float(np.linalg.norm(w_next - prox_w) / step)
-            if kkt < self.tol:
-                w_sub = w_next
-                converged = True
-                break
-            if float(np.dot(y_acc - w_next, w_next - w_sub)) > 0.0:
+            n_iter = it
+            grad = R_reg @ z - r_marg + l2_vec * z
+            w_next = _soft_threshold(z - step * grad, step * l1_vec)
+            if float(np.dot(z - w_next, w_next - w)) > 0.0:
                 t_next = 1.0
-                y_acc = w_next.copy()
+                z = w_next.copy()
             else:
-                t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t_acc * t_acc))
-                y_acc = w_next + ((t_acc - 1.0) / t_next) * (w_next - w_sub)
-            w_sub = w_next
-            t_acc = t_next
+                t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t_k * t_k))
+                z = w_next + ((t_k - 1.0) / t_next) * (w_next - w)
+            if float(np.linalg.norm(w_next - w)) / max(float(np.linalg.norm(w_next)), 1.0) < self.tol:
+                w = w_next
+                break
+            w, t_k = w_next, t_next
 
-        w_full = np.zeros(p_total, dtype=float)
-        w_full[idx] = w_sub
-        tail_b = float(np.sqrt(np.log(max(p_total, 2)) / max(float(n_eqtl), 1.0)))
+        grad_f = R_reg @ w - r_marg + l2_vec * w
+        kkt = np.where(np.abs(w) > 1e-10, np.abs(grad_f + l1_vec * np.sign(w)), np.maximum(np.abs(grad_f) - l1_vec, 0.0))
+        kkt_res = float(np.max(kkt)) if len(w) > 0 else 0.0
+
+        w_full = np.zeros(p, dtype=float)
+        w_full[obs_idx] = w
+        s_active = max(int(np.sum(np.abs(w) > 1e-8)), 1)
+        lasso_rate = float(np.sqrt(s_active * np.log(max(p, 2)) / max(n_eqtl, 1)))
 
         return WeightFitResult(
             weights=w_full,
-            intercept=0.0,
-            delta_huber=MissingSentinel(MissingReason.NOT_EVALUATED, "unclipped summary mode"),
-            kkt_residual=kkt,
-            cv_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            intercept=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            huber_delta=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode (unclipped)"),
+            n_iter=n_iter,
+            kkt_residual=kkt_res,
+            outlier_fraction=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            cv_pearson_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            cv_spearman_signed_r2=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
             cv_p=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
-            q_obs_indefinite=q_obs_ld,
-            log_sobolev_tail_bound=tail_b,
-            spatial_fragmented_islands=False,
-            n_observed_snps=n_obs,
-            n_total_snps=p_total,
-            coverage=n_obs / max(p_total, 1),
-            converged=converged,
-            n_iter=n_it,
-            mode="summary",
+            f_stat=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            passes_predictivity_gate=MissingSentinel(MissingReason.NOT_EVALUATED, "summary mode"),
+            lasso_rate_bound=lasso_rate,
+            n_missing_priors=n_miss_priors,
+            dentist_dropped_indices=dropped_orig,
         )
 
-    def cutoff_residual_sweep_refit(
-        self,
-        X: np.ndarray,
-        y: np.ndarray,
-        snp_dist_kb: np.ndarray,
-        windows_kb: Tuple[int, ...] = (250, 500, 1000),
-    ) -> CutoffCertificate:
-        """Refit weights across cis-windows and compare predicted GReX correlation."""
-        preds: List[np.ndarray] = []
-        for win in windows_kb:
-            mask = np.abs(snp_dist_kb) <= win
-            if int(np.sum(mask)) < 2:
-                continue
-            res = self.fit_individual(X[:, mask], y, n_cv_folds=2)
-            if not isinstance(res.weights, MissingSentinel):
-                preds.append(res.intercept + X[:, mask] @ res.weights)
-        if len(preds) < 2:
-            return CutoffCertificate(windows_kb=windows_kb, min_grex_corr=1.0, stable=True)
-        corrs = []
-        for i in range(len(preds)):
-            for j in range(i + 1, len(preds)):
-                if float(np.std(preds[i])) > 1e-12 and float(np.std(preds[j])) > 1e-12:
-                    corrs.append(float(np.corrcoef(preds[i], preds[j])[0, 1]))
-        min_c = min(corrs) if corrs else 0.0
-        return CutoffCertificate(windows_kb=windows_kb, min_grex_corr=min_c, stable=(min_c >= 0.80))
+
+def cutoff_residual_sweep_refit(
+    fitter: HuberVoronoiWeightFitter,
+    X: np.ndarray,
+    y: np.ndarray,
+    quantiles: Sequence[float] = (0.95, 0.90),
+) -> CutoffCertificate:
+    """Residual-cutoff sweep stability certificate; returns MissingSentinel if <2 fits succeed."""
+    base = fitter.fit_individual(X, y, run_cv=False)
+    if is_missing(base.weights):
+        return CutoffCertificate(
+            status="NOT_EVALUATED",
+            min_grex_corr=MissingSentinel(MissingReason.NOT_EVALUATED, "base fit failed"),
+            stable=MissingSentinel(MissingReason.NOT_EVALUATED, "base fit failed"),
+            n_sweeps_fitted=0,
+        )
+    w0 = np.asarray(base.weights, dtype=float)
+    b0 = float(base.intercept)
+    preds0 = X @ w0 + b0
+    res0 = np.abs(y - preds0)
+
+    corrs: List[float] = []
+    for q in quantiles:
+        thr = float(np.quantile(res0, q))
+        keep = res0 <= thr
+        if int(np.sum(keep)) < 8:
+            continue
+        sub = fitter.fit_individual(X[keep], y[keep], run_cv=False)
+        if is_missing(sub.weights):
+            continue
+        preds_q = X @ np.asarray(sub.weights, dtype=float) + float(sub.intercept)
+        if np.std(preds0) > 1e-12 and np.std(preds_q) > 1e-12:
+            corrs.append(float(pearsonr(preds0, preds_q)[0]))
+
+    if len(corrs) < 2:
+        return CutoffCertificate(
+            status="NOT_EVALUATED",
+            min_grex_corr=MissingSentinel(MissingReason.NOT_EVALUATED, "fewer than 2 valid cutoff sweeps"),
+            stable=MissingSentinel(MissingReason.NOT_EVALUATED, "fewer than 2 valid cutoff sweeps"),
+            n_sweeps_fitted=len(corrs),
+        )
+    min_c = float(min(corrs))
+    return CutoffCertificate(
+        status="EVALUATED",
+        min_grex_corr=min_c,
+        stable=bool(min_c >= 0.85),
+        n_sweeps_fitted=len(corrs),
+    )
 
 
 def score_l1000_reversal(
-    drug_z: Sequence[Any],
-    disease_signs: Sequence[Any],
-    clip_delta: float = 3.0,
+    disease_z: Union[Dict[str, float], Sequence[float]],
+    drug_z: Union[Dict[str, float], Sequence[float]],
+    delta: float = 2.0,
     n_perm: int = 500,
     seed: int = 2026,
 ) -> Dict[str, Any]:
-    """Huber-clipped LINCS L1000 reversal score with strict length check, correct sign, and permutation null.
+    """Gene-ID-matched Huber-clipped LINCS L1000 reversal score (aligned with cgr_enter, delta=2.0).
 
-    Sign convention:
-      reversal_score > 0 means the drug OPPOSES (reverses) the disease signature
-      (i.e., negative dot product between drug_z and disease_signs).
+    Convention (S9):
+      - Positive reversal_score indicates disease-opposing drug signature (`-disease_z * drug_z > 0`).
+      - Matches by gene ID when dicts are supplied (recommended); raises ValueError on mismatched
+        sequence lengths.
+      - Excludes genes with disease_z == 0 from the denominator.
+      - Computes one-sided permutation p-value preserving the empirical disease sign distribution.
     """
-    if len(drug_z) != len(disease_signs):
-        raise ValueError(
-            f"Length mismatch in score_l1000_reversal: len(drug_z)={len(drug_z)} != len(disease_signs)={len(disease_signs)}."
-        )
-    n_total = len(drug_z)
-    if n_total == 0:
+    if isinstance(disease_z, dict) and isinstance(drug_z, dict):
+        shared = sorted(set(disease_z.keys()) & set(drug_z.keys()))
+        if not shared:
+            return {
+                "reversal_score": MissingSentinel(MissingReason.MISSING_INSTRUMENT, "no shared L1000 genes"),
+                "perm_p": MissingSentinel(MissingReason.NOT_EVALUATED, "no shared genes"),
+                "n_shared": 0,
+            }
+        d_vec = np.array([float(disease_z[g]) for g in shared], dtype=float)
+        p_vec = np.array([float(drug_z[g]) for g in shared], dtype=float)
+    else:
+        d_vec = np.asarray(list(disease_z), dtype=float)
+        p_vec = np.asarray(list(drug_z), dtype=float)
+        if d_vec.shape != p_vec.shape:
+            raise ValueError(f"L1000 signature lengths mismatch: {d_vec.shape} vs {p_vec.shape}")
+
+    valid = np.isfinite(d_vec) & np.isfinite(p_vec) & (np.abs(d_vec) > 1e-12)
+    d_v = d_vec[valid]
+    p_v = p_vec[valid]
+    n_eff = int(d_v.size)
+    if n_eff == 0:
         return {
-            "reversal_score": MissingSentinel(MissingReason.MISSING_INSTRUMENT, "empty signature"),
-            "perm_p": MissingSentinel(MissingReason.NOT_EVALUATED, "empty signature"),
-            "coverage": 0.0,
-            "n_observed": 0,
+            "reversal_score": MissingSentinel(MissingReason.MISSING_INSTRUMENT, "no non-zero disease genes"),
+            "perm_p": MissingSentinel(MissingReason.NOT_EVALUATED, "no non-zero genes"),
+            "n_shared": 0,
         }
-    dz_obs, ds_obs = [], []
-    for d, s in zip(drug_z, disease_signs):
-        if not is_missing(d) and not is_missing(s):
-            dz_obs.append(float(d))
-            ds_obs.append(float(np.sign(float(s))))
-    n_obs = len(dz_obs)
-    cov = n_obs / n_total
-    if n_obs < 3:
-        return {
-            "reversal_score": MissingSentinel(MissingReason.MISSING_INSTRUMENT, f"only {n_obs} observed probes"),
-            "perm_p": MissingSentinel(MissingReason.NOT_EVALUATED, "fewer than 3 probes"),
-            "coverage": cov,
-            "n_observed": n_obs,
-        }
-    dz_arr = huber_psi(np.asarray(dz_obs, dtype=float), clip_delta)
-    ds_arr = np.asarray(ds_obs, dtype=float)
-    # Positive reversal_score = drug opposes disease signature
-    rev = float(-np.mean(dz_arr * ds_arr))
+
+    d_clip = np.clip(d_v, -delta, delta)
+    p_clip = np.clip(p_v, -delta, delta)
+    denom = float(np.sum(np.abs(d_clip))) * delta
+    score = float(-np.dot(d_clip, p_clip) / max(denom, 1e-12))
 
     rng = np.random.default_rng(seed)
-    null_scores = np.empty(n_perm, dtype=float)
-    for b in range(n_perm):
-        perm_s = rng.permutation(ds_arr)
-        null_scores[b] = float(-np.mean(dz_arr * perm_s))
-    perm_p = float((1 + np.sum(null_scores >= rev)) / (n_perm + 1))
+    ge_count = 0
+    for _ in range(n_perm):
+        perm_p = rng.permutation(p_clip)
+        s_perm = float(-np.dot(d_clip, perm_p) / max(denom, 1e-12))
+        if s_perm >= score:
+            ge_count += 1
+    perm_p = float((ge_count + 1) / (n_perm + 1))
 
     return {
-        "reversal_score": rev,
+        "reversal_score": score,
         "perm_p": perm_p,
-        "coverage": cov,
-        "n_observed": n_obs,
-        "n_total": n_total,
+        "n_shared": n_eff,
+        "delta": float(delta),
     }
