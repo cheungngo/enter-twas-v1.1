@@ -1,4 +1,8 @@
-"""v1.2.0 integration tests: enter-core>=0.2.0 handshake, Fixture A/B dual-mode L1000, CAT(0)/TAP quarantine."""
+"""Compatibility test module for enter-core>=0.2.0 wiring (overwrites v1.2.0 test on GitHub upload).
+
+Automatically skips when running standalone without `enter-core` installed; executes full
+wiring and Fixture A/B parity checks whenever `enter-core>=0.2.0` is present.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,6 @@ import warnings
 
 import numpy as np
 
-import enter_core
 import enter_twas
 from enter_twas.experimental import (
     CAT0AncestryCurvature,
@@ -16,9 +19,15 @@ from enter_twas.experimental import (
 )
 
 
+@unittest.skipUnless(
+    enter_twas.ENTER_CORE_WIRED,
+    "enter-core optional extra not installed; standalone coverage runs in test_v130_wiring_and_standalone.py",
+)
 class TestEnterTwasV120Wiring(unittest.TestCase):
     def test_enter_core_live_handshake(self) -> None:
-        self.assertEqual(enter_twas.__version__, "1.2.0")
+        import enter_core
+
+        self.assertEqual(enter_twas.__version__, "1.3.0")
         self.assertTrue(enter_twas.ENTER_CORE_COMPAT["enter_core_wired"])
         self.assertEqual(enter_twas.ENTER_CORE_VERSION, enter_core.__version__)
         self.assertEqual(enter_twas.BAR_INCREMENT, 0)
