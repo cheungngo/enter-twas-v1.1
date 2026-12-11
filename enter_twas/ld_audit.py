@@ -31,9 +31,12 @@ def cauchy_acat(
     weights: Optional[Sequence[float]] = None,
     p_max: float = 0.999,
 ) -> MaybeFloat:
-    """Liu & Xie (2020) Aggregated Cauchy Association Test (ACAT) with exact tiny-tail branch
-    and S1 upper-cap fix preventing p=1.0 terms from masking strong signals."""
-    p_list: List[float] = []
+    """Liu & Xie (2020) Aggregated Cauchy Association Test (ACAT) delegated to enter_core.combine.acat
+    (ADR-002 exact log-space) with S1 upper-cap guard preventing p=1.0 terms from masking strong signals."""
+    from enter_core.combine import acat as _ec_acat
+    from enter_core.types import PValue as _ECPValue
+
+    p_list: List[_ECPValue] = []
     w_list: List[float] = []
     for i, pv in enumerate(pvalues):
         if is_missing(pv):
@@ -41,31 +44,19 @@ def cauchy_acat(
         p_val = float(pv)
         if not np.isfinite(p_val) or p_val < 0.0:
             continue
-        p_list.append(min(max(p_val, 1e-300), p_max))
+        p_capped = min(max(p_val, 1e-300), p_max)
+        p_list.append(_ECPValue.from_p(p_capped))
         w_list.append(1.0 if weights is None else float(weights[i]))
 
     if not p_list:
         return MissingSentinel(MissingReason.NOT_EVALUATED, "no valid p-values for ACAT")
 
-    p_arr = np.asarray(p_list, dtype=float)
     w_arr = np.asarray(w_list, dtype=float)
-    w_sum = float(np.sum(w_arr))
-    if w_sum <= 0.0:
+    if float(np.sum(w_arr)) <= 0.0 or np.any(w_arr < 0.0):
         return MissingSentinel(MissingReason.INVALID_INPUT, "non-positive ACAT weights")
-    w_arr = w_arr / w_sum
 
-    # Exact tiny-tail expansion: tan((0.5 - p)*pi) ~ 1 / (pi * p) for p < 1e-15
-    tiny = p_arr < 1e-15
-    terms = np.empty_like(p_arr)
-    terms[tiny] = w_arr[tiny] / (np.pi * p_arr[tiny])
-    terms[~tiny] = w_arr[~tiny] * np.tan((0.5 - p_arr[~tiny]) * np.pi)
-    t_stat = float(np.sum(terms))
-
-    if t_stat > 1e15:
-        return float(max(min(1.0 / (np.pi * t_stat), 1.0), 1e-300))
-    p_acat = float(0.5 - np.arctan(t_stat) / np.pi)
-    return float(min(max(p_acat, 1e-300), 1.0))
-
+    res = _ec_acat(p_list, weights=w_arr)
+    return float(res.value.pvalue.p)
 
 def twas_ld_sensitivity(
     w: np.ndarray,

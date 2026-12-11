@@ -413,3 +413,6 @@ def check_deletion_trace_overlap(aligned: SentinelArray, min_coverage: float = 0
         "min_coverage": float(min_coverage),
         "reason": None if ok else MissingReason.DELETION_TRACE_FAILURE.value,
     }
+
+# Cross-package British spelling alias aligned with enter-core and cgr-enter
+harmonise_alleles = harmonize_alleles

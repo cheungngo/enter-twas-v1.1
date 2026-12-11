@@ -330,7 +330,7 @@ class EnterTWASPipeline:
         extra_log: List[str] = []
 
         gwas_df = load_gwas_sumstats(gwas_path)
-        n_nonfinite = int(gwas_df.attrs.get("n_nonfinite_dropped", 0))
+        n_nonfinite = int(gwas_df.attrs["n_nonfinite_dropped"]) if "n_nonfinite_dropped" in gwas_df.attrs else 0
         if n_nonfinite > 0:
             extra_dev.append(f"GWAS loader dropped {n_nonfinite} non-finite rows from {Path(gwas_path).name}.")
 

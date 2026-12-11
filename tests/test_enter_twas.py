@@ -14,11 +14,11 @@ import numpy as np
 import pandas as pd
 
 import enter_twas
+from enter_twas.experimental import CAT0AncestryCurvature, signed_log_bm_concordance
 from enter_twas import (
     BAR_INCREMENT,
     BackwardIntertwinerCascade,
     BiologicalCone,
-    CAT0AncestryCurvature,
     DualLedgerExporter,
     EnterTWASPipeline,
     FramePerturbLDMonitor,
@@ -47,7 +47,6 @@ from enter_twas import (
     load_predictdb_weights,
     robust_mad_scale,
     score_l1000_reversal,
-    signed_log_bm_concordance,
     twas_ld_sensitivity,
 )
 

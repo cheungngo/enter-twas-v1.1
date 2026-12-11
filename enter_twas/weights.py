@@ -667,6 +667,7 @@ def score_l1000_reversal(
     delta: float = 2.0,
     n_perm: int = 500,
     seed: int = 2026,
+    sign_convention: str = "legacy_positive",
 ) -> Dict[str, Any]:
     """Gene-ID-matched Huber-clipped LINCS L1000 reversal score (aligned with cgr_enter, delta=2.0).
 
@@ -677,6 +678,58 @@ def score_l1000_reversal(
       - Excludes genes with disease_z == 0 from the denominator.
       - Computes one-sided permutation p-value preserving the empirical disease sign distribution.
     """
+    if sign_convention not in ("legacy_positive", "adr003_negative"):
+        raise ValueError(
+            f"Unsupported sign_convention {sign_convention!r}; expected 'legacy_positive' or 'adr003_negative'."
+        )
+    if sign_convention == "adr003_negative":
+        from enter_core.perturbation import score_l1000_reversal as _ec_l1000
+
+        if isinstance(disease_z, dict) and isinstance(drug_z, dict):
+            d_map = {str(k): float(v) for k, v in disease_z.items() if np.isfinite(float(v)) and abs(float(v)) > 1e-12}
+            p_map = {str(k): float(v) for k, v in drug_z.items() if np.isfinite(float(v))}
+        else:
+            d_arr = np.asarray(list(disease_z), dtype=float)
+            p_arr = np.asarray(list(drug_z), dtype=float)
+            if d_arr.shape != p_arr.shape:
+                raise ValueError(f"L1000 signature lengths mismatch: {d_arr.shape} vs {p_arr.shape}")
+            d_map = {f"G{i}": float(v) for i, v in enumerate(d_arr) if np.isfinite(v) and abs(v) > 1e-12}
+            p_map = {f"G{i}": float(v) for i, v in enumerate(p_arr) if np.isfinite(v)}
+        if not d_map or not p_map:
+            return {
+                "reversal_score": MissingSentinel(MissingReason.MISSING_INSTRUMENT, "no shared L1000 genes"),
+                "perm_p": MissingSentinel(MissingReason.NOT_EVALUATED, "no shared genes"),
+                "n_shared": 0,
+                "sign_convention": "adr003_negative",
+            }
+        ec_res = _ec_l1000(
+            d_map,
+            p_map,
+            delta=delta,
+            min_n_obs=1,
+            min_coverage=0.0,
+            rng=np.random.default_rng(seed),
+            n_gene_perm=n_perm,
+        )
+        ec_out = ec_res.value
+        score_val = (
+            MissingSentinel(MissingReason.LOW_COVERAGE, "insufficient L1000 overlap")
+            if ec_out.score.is_missing
+            else ec_out.score.unwrap()
+        )
+        p_val = (
+            ec_out.p_gene_vif_null.p
+            if ec_out.p_gene_vif_null is not None
+            else MissingSentinel(MissingReason.NOT_EVALUATED, "no non-signature pool for gene VIF null")
+        )
+        return {
+            "reversal_score": score_val,
+            "perm_p": p_val,
+            "n_shared": ec_out.n_aligned,
+            "delta": ec_out.delta,
+            "sign_convention": "adr003_negative",
+            "enter_core_result": ec_res,
+        }
     if isinstance(disease_z, dict) and isinstance(drug_z, dict):
         shared = sorted(set(disease_z.keys()) & set(drug_z.keys()))
         if not shared:

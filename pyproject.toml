@@ -4,15 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "enter-twas"
-version = "1.1.0"
-description = "Auditable, zero-imputation multi-omic TWAS framework with Huber-Voronoi weights, operator-norm LD audit, BH-screened group-prior EB SuSiE-RSS, and deterministic dual-ledger governance."
+version = "1.2.0"
+description = "Auditable, zero-imputation multi-omic TWAS framework wired onto enter-core>=0.2.0 with Huber-Voronoi weights, operator-norm LD audit, BH-screened group-prior EB SuSiE-RSS, and deterministic dual-ledger governance."
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [{name = "Ngo Cheung"}]
 dependencies = [
-    "numpy>=1.23",
-    "scipy>=1.10",
+    "enter-core>=0.2.0",
+    "numpy>=1.26",
+    "scipy>=1.11",
     "pandas>=1.5",
 ]
 
