@@ -31,12 +31,11 @@ def cauchy_acat(
     weights: Optional[Sequence[float]] = None,
     p_max: float = 0.999,
 ) -> MaybeFloat:
-    """Liu & Xie (2020) Aggregated Cauchy Association Test (ACAT) delegated to enter_core.combine.acat
-    (ADR-002 exact log-space) with S1 upper-cap guard preventing p=1.0 terms from masking strong signals."""
-    from enter_core.combine import acat as _ec_acat
-    from enter_core.types import PValue as _ECPValue
+    """Liu & Xie (2020) Aggregated Cauchy Association Test (ACAT) via enter_core (when wired)
+    or exact log-space standalone fallback with S1 upper-cap guard."""
+    from ._compat import compute_acat_pvalue
 
-    p_list: List[_ECPValue] = []
+    p_list: List[float] = []
     w_list: List[float] = []
     for i, pv in enumerate(pvalues):
         if is_missing(pv):
@@ -44,8 +43,7 @@ def cauchy_acat(
         p_val = float(pv)
         if not np.isfinite(p_val) or p_val < 0.0:
             continue
-        p_capped = min(max(p_val, 1e-300), p_max)
-        p_list.append(_ECPValue.from_p(p_capped))
+        p_list.append(min(max(p_val, 1e-300), p_max))
         w_list.append(1.0 if weights is None else float(weights[i]))
 
     if not p_list:
@@ -55,8 +53,7 @@ def cauchy_acat(
     if float(np.sum(w_arr)) <= 0.0 or np.any(w_arr < 0.0):
         return MissingSentinel(MissingReason.INVALID_INPUT, "non-positive ACAT weights")
 
-    res = _ec_acat(p_list, weights=w_arr)
-    return float(res.value.pvalue.p)
+    return compute_acat_pvalue(p_list, w_arr, p_max=p_max)
 
 def twas_ld_sensitivity(
     w: np.ndarray,

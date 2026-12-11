@@ -201,6 +201,34 @@ def run_verify_ledger(ledger_dir: str) -> int:
     return 0
 
 
+
+def run_lint_ast(target: str) -> int:
+    """Run AST silent-imputation guard (uses enter_core.lint when installed, else built-in ast_guard)."""
+    from ._compat import ENTER_CORE_WIRED
+    from .ast_guard import audit_package_ast
+
+    if ENTER_CORE_WIRED:
+        from enter_core.lint import lint_path
+
+        vs = lint_path(target)
+        if vs:
+            for v in vs:
+                print(v)
+            return 1
+        print(f"[lint-ast] clean (0 violations, enter-core backend) -> {target}")
+        return 0
+
+    report = audit_package_ast(Path(target))
+    non_empty = {k: v for k, v in report.items() if v} if isinstance(report, dict) else report
+    if non_empty:
+        for fpath, items in non_empty.items():
+            for item in items:
+                print(f"{fpath}: {item}")
+        return 1
+    print(f"[lint-ast] clean (0 violations, standalone backend) -> {target}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="enter-twas", description=f"Enter-TWAS v{__version__} CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -218,6 +246,9 @@ def main() -> int:
     p_ver = sub.add_parser("verify-ledger", help="Verify SHA256 manifest and BAR_INCREMENT invariant")
     p_ver.add_argument("dir", help="Directory containing ledger.json and cache_manifest.json")
 
+    p_lint = sub.add_parser("lint-ast", help="Scan Python source tree for silent zero-imputation patterns")
+    p_lint.add_argument("target", nargs="?", default="enter_twas", help="Directory or file to lint")
+
     args = ap.parse_args()
     if args.cmd == "demo":
         return run_demo(args.out, seed=args.seed)
@@ -225,6 +256,8 @@ def main() -> int:
         return run_simulate(args.mode, n_rep=args.n_rep, seed=args.seed, estimated_weights=args.estimated_weights)
     if args.cmd == "verify-ledger":
         return run_verify_ledger(args.dir)
+    if args.cmd == "lint-ast":
+        return run_lint_ast(args.target)
     return 1
 
 

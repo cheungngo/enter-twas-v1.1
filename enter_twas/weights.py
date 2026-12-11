@@ -683,7 +683,7 @@ def score_l1000_reversal(
             f"Unsupported sign_convention {sign_convention!r}; expected 'legacy_positive' or 'adr003_negative'."
         )
     if sign_convention == "adr003_negative":
-        from enter_core.perturbation import score_l1000_reversal as _ec_l1000
+        from ._compat import compute_l1000_adr003
 
         if isinstance(disease_z, dict) and isinstance(drug_z, dict):
             d_map = {str(k): float(v) for k, v in disease_z.items() if np.isfinite(float(v)) and abs(float(v)) > 1e-12}
@@ -702,33 +702,24 @@ def score_l1000_reversal(
                 "n_shared": 0,
                 "sign_convention": "adr003_negative",
             }
-        ec_res = _ec_l1000(
-            d_map,
-            p_map,
-            delta=delta,
-            min_n_obs=1,
-            min_coverage=0.0,
-            rng=np.random.default_rng(seed),
-            n_gene_perm=n_perm,
-        )
-        ec_out = ec_res.value
+        out_adr = compute_l1000_adr003(d_map, p_map, delta=delta, n_perm=n_perm, seed=seed)
         score_val = (
             MissingSentinel(MissingReason.LOW_COVERAGE, "insufficient L1000 overlap")
-            if ec_out.score.is_missing
-            else ec_out.score.unwrap()
+            if out_adr["score"] is None
+            else out_adr["score"]
         )
         p_val = (
-            ec_out.p_gene_vif_null.p
-            if ec_out.p_gene_vif_null is not None
+            out_adr["p_gene_vif"]
+            if out_adr["p_gene_vif"] is not None
             else MissingSentinel(MissingReason.NOT_EVALUATED, "no non-signature pool for gene VIF null")
         )
         return {
             "reversal_score": score_val,
             "perm_p": p_val,
-            "n_shared": ec_out.n_aligned,
-            "delta": ec_out.delta,
+            "n_shared": out_adr["n_shared"],
+            "delta": out_adr["delta"],
             "sign_convention": "adr003_negative",
-            "enter_core_result": ec_res,
+            "enter_core_result": out_adr["enter_core_result"],
         }
     if isinstance(disease_z, dict) and isinstance(drug_z, dict):
         shared = sorted(set(disease_z.keys()) & set(drug_z.keys()))

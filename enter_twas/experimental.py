@@ -9,12 +9,12 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
-from enter_core.experimental import (
+from ._compat import (
+    ExperimentalWarning,
     cat0_excess_contraction,
     glassy_ld_jamming_diagnostic,
     holevo_coloc_capacity_diagnostic,
 )
-from enter_core.types import ExperimentalWarning
 
 from .cat0 import (
     CAT0AncestryCurvature as _CAT0AncestryCurvature,

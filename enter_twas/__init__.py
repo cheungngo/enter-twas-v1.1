@@ -1,13 +1,15 @@
-"""Enter-TWAS v1.2.0: Auditable, Zero-Imputation Multi-Omic TWAS Framework wired onto enter-core>=0.2.0.
+"""Enter-TWAS v1.3.0: Auditable, Zero-Imputation Multi-Omic TWAS Framework.
 
-Experimental diagnostics (BHV CAT(0) curvature, TAP spin-glass jamming) are quarantined in
-`enter_twas.experimental` (ADR-005) and are NOT exported in `__all__`.
+Runs cleanly standalone (zero unhosted PyPI dependencies) and automatically wires onto
+`enter-core>=0.2.0` when installed. Experimental diagnostics (BHV CAT(0) curvature,
+TAP spin-glass jamming) are quarantined in `enter_twas.experimental` (ADR-005).
 """
 
 from __future__ import annotations
 
-import enter_core
-from enter_core import (
+from ._compat import (
+    ENTER_CORE_VERSION,
+    ENTER_CORE_WIRED,
     block_diagonal_r_paving,
     chebyshev_spectral_screen,
     cutoff_stability_certificate,
@@ -17,7 +19,6 @@ from enter_core import (
     relative_sign_cancellation_audit,
     seesaw_coloc_power_budget,
 )
-
 from .ast_guard import audit_package_ast, scan_file_for_silent_coercions
 from .cascade import BackwardIntertwinerCascade, CascadeResult, PooledConeResult
 from .cat0 import CrossAncestryResult, deattenuated_corr
@@ -72,36 +73,22 @@ from .weights import (
     score_l1000_reversal,
 )
 
-__version__ = "1.2.0"
-
-
-def _verify_enter_core_handshake(min_version: tuple[int, int] = (0, 2)) -> str:
-    ver_str = str(enter_core.__version__)
-    parts = tuple(int(p) for p in ver_str.split(".")[:2])
-    if parts < min_version:
-        raise RuntimeError(
-            f"enter-twas {__version__} requires enter-core>={min_version[0]}.{min_version[1]}, got {ver_str}"
-        )
-    if enter_core.BAR_INCREMENT != 0:
-        raise RuntimeError("Structural lock violation: enter_core.BAR_INCREMENT != 0")
-    return ver_str
-
-
-ENTER_CORE_VERSION = _verify_enter_core_handshake()
+__version__ = "1.3.0"
 
 ENTER_CORE_COMPAT = {
     "version": __version__,
     "enter_core_version": ENTER_CORE_VERSION,
-    "enter_core_wired": True,
+    "enter_core_wired": ENTER_CORE_WIRED,
     "l1000_sign_conventions": ("legacy_positive", "adr003_negative"),
     "acat_exact_logp": True,
     "experimental_quarantined": True,
-    "bar_increment": enter_core.BAR_INCREMENT,
+    "bar_increment": BAR_INCREMENT,
 }
 
 __all__ = [
     "__version__",
     "ENTER_CORE_VERSION",
+    "ENTER_CORE_WIRED",
     "ENTER_CORE_COMPAT",
     "BAR_INCREMENT",
     "EPISTEMIC_LOCK_STATEMENT",

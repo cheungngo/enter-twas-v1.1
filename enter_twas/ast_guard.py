@@ -63,6 +63,7 @@ def scan_file_for_silent_coercions(path: Path) -> List[Dict[str, object]]:
 def audit_package_ast(package_dir: Path) -> List[Dict[str, object]]:
     """Scan all library modules in `enter_twas/` and return any violations."""
     violations: List[Dict[str, object]] = []
+    package_dir = Path(package_dir)
     for py_file in sorted(package_dir.glob("*.py")):
         if py_file.name == "ast_guard.py":
             continue
