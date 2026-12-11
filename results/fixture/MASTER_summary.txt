@@ -1,5 +1,0 @@
-=== Enter-TWAS MASTER SUMMARY (enter_twas v1.0.0) ===
-Standing Runtime Invariant: BAR_INCREMENT = 0 | bot_MISS != 0.0
-Config SHA256: d517d1c5a8f1932c8505684fca5513a25d895eed7b398bf73bf48777d439c9ea
-Counts: H0=2 | H1=1 | H2=1 | H3_Flagged=0
-Genes Meeting Prespecified H2 Evidence Criteria: GENE_CAUSAL

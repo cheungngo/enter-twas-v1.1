@@ -1,5 +1,0 @@
-gene_id,block_id,cone_key,fit_status,tier,h2_route,twas_z,twas_p,gw_bh_pass,selective_bh_pass,pip,f_stat,pp_h4,ld_eps_g,primary_cone_discordance,glassy_ld_jamming,has_h3_evidence,sector_certificate
-G_CAUSAL,DEMO_BLK1_CAUSAL,default,FITTED,H2,JOINT_FINEMAP_H2,7.455628336333841,8.944054536405305e-14,True,True,0.9986652842463548,32.0,0.94,0.0,False,False,True,32103a4bae6d164a
-G_BYSTANDER,DEMO_BLK1_CAUSAL,default,FITTED,H0,,1.4322479807569461,0.15207286458838187,False,False,0.08748536432811294,18.0,0.12,0.0,False,False,False,8b7a9e99a89203c5
-G_NULL_A,DEMO_BLK2_NULL,default,SCREENED_OUT,H0,EXTERNAL_COLOC_ONLY_UNFITTED,0.05463771597334499,0.9564270906210195,False,False,NOT_EVALUATED,15.0,0.95,0.0,False,False,False,c05e7ba71660c2d2
-G_NULL_B,DEMO_BLK2_NULL,default,SCREENED_OUT,H0,,0.14793181545128728,0.88239657933725,False,False,NOT_EVALUATED,12.0,0.05,0.0,False,False,False,b79aa8e96a0ae2c7
